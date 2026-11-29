@@ -47,6 +47,33 @@ test("cleanupTempRoot quarantines a persistently locked directory", () => {
   }]);
 });
 
+test("cleanupTempRoot retries a transient quarantine lock", () => {
+  let renameAttempts = 0;
+  const result = cleanupTempRoot(`${tempRoot}\\queue-e2e-transient`, {
+    fsImpl: {
+      rmSync() {
+        const error = new Error("locked");
+        error.code = "EPERM";
+        throw error;
+      },
+      renameSync() {
+        renameAttempts += 1;
+        if (renameAttempts < 3) {
+          const error = new Error("busy");
+          error.code = "EBUSY";
+          throw error;
+        }
+      },
+    },
+    tempRoot,
+    retryDelay: 0,
+    quarantineName: "queue-e2e-transient.quarantine",
+  });
+
+  assert.equal(result.status, "quarantined");
+  assert.equal(renameAttempts, 3);
+});
+
 test("cleanupTempRoot rejects a cleanup target outside the temp root", () => {
   assert.throws(
     () => cleanupTempRoot("C:\\Users\\m2244\\Desktop\\outside", { tempRoot }),

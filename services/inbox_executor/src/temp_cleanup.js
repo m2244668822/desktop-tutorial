@@ -7,6 +7,12 @@ function errorCode(error) {
   return error?.code || error?.name || "unknown";
 }
 
+function sleepSync(milliseconds) {
+  if (milliseconds <= 0) return;
+  const signal = new Int32Array(new SharedArrayBuffer(4));
+  Atomics.wait(signal, 0, 0, milliseconds);
+}
+
 function assertTempTarget(root, tempRoot) {
   const base = path.resolve(tempRoot);
   const target = path.resolve(root);
@@ -48,21 +54,26 @@ export function cleanupTempRoot(root, {
     return { status: "removed", path: target, attempts: maxRetries + 1 };
   } catch (error) {
     const quarantine = quarantinePath(target, base, quarantineName);
-    try {
-      fsImpl.renameSync(target, quarantine);
-      return {
-        status: "quarantined",
-        path: quarantine,
-        source: target,
-        error_code: errorCode(error),
-      };
-    } catch (quarantineError) {
-      const failure = new Error(
-        `cleanup_failed:${errorCode(error)}:${errorCode(quarantineError)}`
-      );
-      failure.cause = error;
-      failure.quarantineError = quarantineError;
-      throw failure;
+    let quarantineError;
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+      try {
+        fsImpl.renameSync(target, quarantine);
+        return {
+          status: "quarantined",
+          path: quarantine,
+          source: target,
+          error_code: errorCode(error),
+        };
+      } catch (retryError) {
+        quarantineError = retryError;
+        if (attempt < maxRetries) sleepSync(retryDelay);
+      }
     }
+    const failure = new Error(
+      `cleanup_failed:${errorCode(error)}:${errorCode(quarantineError)}`
+    );
+    failure.cause = error;
+    failure.quarantineError = quarantineError;
+    throw failure;
   }
 }
