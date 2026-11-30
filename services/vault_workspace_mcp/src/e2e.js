@@ -350,13 +350,13 @@ async function stdioHandshake() {
     }
   });
 
-  const request = (id, method, params = {}) =>
+  const request = (id, method, params = {}, label = `${method}:${id}`) =>
     new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(id);
         reject(
           new Error(
-            `stdio MCP timeout method=${method} stdout=${stdoutBuffer} stderr=${stderrBuffer}`,
+            `stdio MCP timeout request=${label} method=${method} stdout=${stdoutBuffer} stderr=${stderrBuffer}`,
           ),
         );
       }, 5000);
@@ -371,7 +371,7 @@ async function stdioHandshake() {
       protocolVersion: "2024-11-05",
       capabilities: {},
       clientInfo: { name: "vault-workspace-e2e", version: "1.0.0" },
-    });
+    }, "initialize");
     assert(
       initialized.result?.serverInfo?.name === "vault-workspace-mcp",
       "stdio initialize failed",
@@ -385,7 +385,7 @@ async function stdioHandshake() {
       }) + "\n",
     );
 
-    const listed = await request(101, "tools/list", {});
+    const listed = await request(101, "tools/list", {}, "tools/list");
     const listedTools = listed.result?.tools || [];
     const names = new Set(listedTools.map((tool) => tool.name));
     for (const expected of [
@@ -406,7 +406,7 @@ async function stdioHandshake() {
     const capabilities = await request(102, "tools/call", {
       name: "runtime_capabilities",
       arguments: {},
-    });
+    }, "runtime_capabilities");
     const capabilityText = capabilities.result?.content?.[0]?.text || "";
     assert(
       capabilityText.includes('"workspace_mcp": true'),
