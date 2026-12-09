@@ -12,6 +12,7 @@ const vaultRoot = path.resolve(
 const queueCli = path.join(__dirname, "queue_cli.js");
 const daemon = path.join(__dirname, "daemon.js");
 const agentic = path.join(__dirname, "agentic_executor.js");
+const training = path.join(__dirname, "training_executor.js");
 const once = process.argv.includes("--once");
 const pollMs = Math.max(1000, Math.min(Number(process.env.WHITE_STUDIO_LOCAL_POLL_MS || 3000), 60000));
 
@@ -58,7 +59,11 @@ function executeOne(selection) {
   if (rel.startsWith("..") || path.isAbsolute(rel)) {
     return { ok: false, code: "task_outside_vault" };
   }
-  const script = selection.route === "mechanical" ? daemon : agentic;
+  const script = selection.route === "mechanical"
+    ? daemon
+    : selection.route === "training"
+      ? training
+      : agentic;
   const env = {
     ...process.env,
     VAULT_WORKSPACE_ROOT: vaultRoot,

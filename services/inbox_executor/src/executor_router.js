@@ -1,7 +1,8 @@
 import { classifyMechanicalActions, currentTaskEnvelope } from "./inbox.js";
 
-const EXECUTORS = new Set(["auto", "mechanical", "inbox-daemon", "codex", "cursor", "vscode"]);
-const ROUTES = new Set(["mechanical", "agentic"]);
+const EXECUTORS = new Set(["auto", "mechanical", "inbox-daemon", "codex", "cursor", "vscode", "training"]);
+const ROUTES = new Set(["mechanical", "agentic", "training"]);
+const TRAINING_PROFILES = new Set(["moe-taxonomy-305-v1"]);
 
 export function contractField(text, name) {
   const escaped = String(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -65,11 +66,21 @@ export function routeInboxTask(text, capabilities = {}, env = process.env) {
   const requested = requestedState.requested;
   const explicitRoute = String(contractField(text, "route") || "").toLowerCase();
   const mechanical = classifyMechanicalActions(text);
-  const route = ROUTES.has(explicitRoute)
-    ? explicitRoute
-    : mechanical.ok
-      ? "mechanical"
-      : "agentic";
+  const inferredRoute = mechanical.ok ? "mechanical" : "agentic";
+  const route = explicitRoute || inferredRoute;
+
+  if (explicitRoute && !ROUTES.has(explicitRoute)) {
+    return {
+      ok: false,
+      route,
+      requested_executor: requested,
+      selected_executor: null,
+      reason: "unknown_route",
+      code: "invalid_route",
+      headless: true,
+      requires_ui: false,
+    };
+  }
 
   if (!requestedState.valid) {
     return {
@@ -79,6 +90,72 @@ export function routeInboxTask(text, capabilities = {}, env = process.env) {
       selected_executor: null,
       reason: "unknown_executor",
       code: "invalid_executor",
+      headless: true,
+      requires_ui: false,
+    };
+  }
+
+  if (route === "training") {
+    const profile = String(contractField(text, "training_profile") || "").toLowerCase();
+    const contractSha256 = String(contractField(text, "headless_contract_sha256") || "").toLowerCase();
+    if (requested !== "auto" && requested !== "training") {
+      return {
+        ok: false,
+        route,
+        requested_executor: requested,
+        selected_executor: null,
+        reason: "training_route_requires_dedicated_executor",
+        code: "executor_mismatch",
+        headless: true,
+        requires_ui: false,
+      };
+    }
+    if (!TRAINING_PROFILES.has(profile)) {
+      return {
+        ok: false,
+        route,
+        requested_executor: requested,
+        selected_executor: null,
+        reason: "training_profile_missing_or_unsupported",
+        code: "training_profile_required",
+        headless: true,
+        requires_ui: false,
+      };
+    }
+    if (!/^[0-9a-f]{64}$/.test(contractSha256)) {
+      return {
+        ok: false,
+        route,
+        requested_executor: requested,
+        selected_executor: null,
+        reason: "headless_training_contract_sha256_required",
+        code: "headless_contract_hash_invalid",
+        headless: true,
+        requires_ui: false,
+      };
+    }
+    return {
+      ok: true,
+      route,
+      requested_executor: requested,
+      selected_executor: "training",
+      reason: "bounded_training_profile_selected",
+      code: "ok",
+      headless: true,
+      requires_ui: false,
+      training_profile: profile,
+      headless_contract_sha256: contractSha256,
+    };
+  }
+
+  if (requested === "training") {
+    return {
+      ok: false,
+      route,
+      requested_executor: requested,
+      selected_executor: null,
+      reason: "training_executor_requires_training_route",
+      code: "executor_mismatch",
       headless: true,
       requires_ui: false,
     };
