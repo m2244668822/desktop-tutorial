@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { VaultWorkspace } from "../../vault_workspace_mcp/src/workspace.js";
-import { readInbox, resolveInboxPath, taskIdFromText } from "./inbox.js";
+import { currentTaskId, hasCurrentTaskContract, readInbox, resolveInboxPath } from "./inbox.js";
 import { contractField, routeInboxTask } from "./executor_router.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -75,12 +75,20 @@ const ws = new VaultWorkspace({
 });
 const capabilities = ws.runtimeCapabilities();
 const candidates = [];
+const rejected = [];
 
 for (const entry of queuedFiles()) {
   const current = readInbox(entry.abs);
   if (current.status !== "queued") continue;
-  const taskId = taskIdFromText(current.text);
-  if (!taskId) continue;
+  if (!hasCurrentTaskContract(current.text)) {
+    rejected.push({ source: entry.source, code: "queued_without_active_contract" });
+    continue;
+  }
+  const taskId = currentTaskId(current.text);
+  if (!taskId) {
+    rejected.push({ source: entry.source, code: "queued_contract_missing_task_id" });
+    continue;
+  }
   const decision = routeInboxTask(current.text, capabilities, process.env);
   candidates.push({
     ...entry,
@@ -103,8 +111,12 @@ const runnable = candidates
 if (runnable.length === 0) {
   const summary = {
     ok: false,
-    code: candidates.length > 0 ? "queued_tasks_not_routable" : "queue_empty",
+    code: candidates.length > 0
+      ? "queued_tasks_not_routable"
+      : rejected[0]?.code || "queue_empty",
     queued_count: candidates.length,
+    rejected_count: rejected.length,
+    rejected,
     blocked: candidates.map((item) => ({
       task_id: item.taskId,
       code: item.decision.code,
@@ -114,6 +126,7 @@ if (runnable.length === 0) {
   writeOutput("ok", "false");
   writeOutput("code", summary.code);
   writeOutput("queued_count", candidates.length);
+  writeOutput("rejected_count", rejected.length);
   process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
   process.exit(0);
 }
@@ -130,6 +143,7 @@ writeOutput("requested_executor", selected.decision.requested_executor || "");
 writeOutput("selected_executor", selected.decision.selected_executor || "");
 writeOutput("source", selected.source);
 writeOutput("queued_count", candidates.length);
+writeOutput("rejected_count", rejected.length);
 
 process.stdout.write(JSON.stringify({
   ok: true,
@@ -143,4 +157,6 @@ process.stdout.write(JSON.stringify({
   reason: selected.decision.reason,
   scheduler: selected.decision.scheduler || { policy: "readiness-order-v1" },
   queued_count: candidates.length,
+  rejected_count: rejected.length,
+  rejected,
 }, null, 2) + "\n");
