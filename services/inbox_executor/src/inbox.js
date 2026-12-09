@@ -34,6 +34,17 @@ export function taskIdFromText(text) {
   return currentTaskEnvelope(text).match(/task_id\s+([^\s\n]+)/)?.[1] ?? "unknown";
 }
 
+export function hasCurrentTaskContract(text) {
+  return topLevelSections(String(text || "")).some(
+    (section) => section.heading === "## 現在這一份契約"
+  );
+}
+
+export function currentTaskId(text) {
+  if (!hasCurrentTaskContract(text)) return "";
+  return currentTaskEnvelope(text).match(/task_id\s+([^\s\n]+)/)?.[1] ?? "";
+}
+
 /**
  * JSON object slice that ignores braces and backticks inside strings.
  * Contract fence ``` inside a string must not end the contract.

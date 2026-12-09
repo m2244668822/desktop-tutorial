@@ -67,10 +67,34 @@ try {
   fs.writeFileSync(path.join(root, "low.md"), "# low\n", "utf8");
   fs.writeFileSync(path.join(tasks, "low.md"), task("queue-low", "low", "low.md"), "utf8");
   fs.writeFileSync(path.join(tasks, "high.md"), task("queue-high", "high", "high.md"), "utf8");
+  const staleInbox = [
+    "---",
+    "status: queued",
+    "priority: urgent",
+    "---",
+    "",
+    "## History（archived queued task）",
+    "",
+    "task_id       stale-inbox-task",
+    "route         mechanical",
+    "executor      auto",
+    "priority      urgent",
+    "Goal          read the stale sample",
+    "Output        checklist",
+    "Done          archived",
+    "",
+    "## Mechanical Actions",
+    "",
+    "```json",
+    "{\"actions\":[{\"tool\":\"workspace.read\",\"args\":{\"path\":\"low.md\"}}]}",
+    "```",
+  ].join("\n");
+  fs.writeFileSync(path.join(root, "智能體", "chatgpt-inbox.md"), staleInbox, "utf8");
 
   const first = runQueue();
   assert.equal(first.outputs.ok, "true");
   assert.equal(first.outputs.task_id, "queue-high");
+  assert.equal(first.outputs.source, "queue");
   assert.equal(first.outputs.route, "mechanical");
   assert.equal(
     Buffer.from(first.outputs.task_path_b64, "base64").toString("utf8").replace(/\\/g, "/"),
@@ -86,6 +110,24 @@ try {
 
   const second = runQueue();
   assert.equal(second.outputs.task_id, "queue-low");
+
+  const lowPath = path.join(tasks, "low.md");
+  fs.writeFileSync(
+    lowPath,
+    fs.readFileSync(lowPath, "utf8").replace("status: queued", "status: done"),
+    "utf8"
+  );
+
+  const staleOnly = runQueue();
+  assert.equal(staleOnly.outputs.ok, "false");
+  assert.equal(staleOnly.outputs.code, "queued_without_active_contract");
+  assert.equal(staleOnly.outputs.queued_count, "0");
+  assert.equal(staleOnly.outputs.rejected_count, "1");
+  const staleSummary = JSON.parse(staleOnly.run.stdout);
+  assert.deepEqual(staleSummary.rejected, [
+    { source: "legacy-inbox", code: "queued_without_active_contract" },
+  ]);
+  assert.equal(staleOnly.run.stdout.includes("stale-inbox-task"), false);
   console.log("QUEUE_E2E_PASS");
 } finally {
   try {
