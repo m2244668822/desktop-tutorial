@@ -6,9 +6,6 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
-from core.release_operations import record_operation
-
-
 CommandRunner = Callable[..., subprocess.CompletedProcess[str]]
 
 
@@ -69,14 +66,27 @@ class TrevorIntegrationPromoter:
         *,
         title: str = 'Trevor integration',
         body: str = 'Automated Trevor integration promotion guarded by required CI.',
+        publish: bool = False,
     ) -> dict[str, Any]:
+        if type(publish) is not bool:
+            raise ValueError('publish_must_be_boolean')
+
         branch = self._run(('git', 'branch', '--show-current')).stdout.strip()
-        if branch != 'trevor/integration':
-            raise RuntimeError('integration_branch_required')
-        if self._run(('git', 'status', '--porcelain')).stdout.strip():
-            raise RuntimeError('integration_worktree_dirty')
+        if publish:
+            if branch != 'trevor/integration':
+                raise RuntimeError('integration_branch_required')
+            if self._run(('git', 'status', '--porcelain')).stdout.strip():
+                raise RuntimeError('integration_worktree_dirty')
 
         checks = self._validate()
+        if not publish:
+            return {
+                'ok': True,
+                'status': 'validated_local',
+                'branch': branch,
+                'checks': checks,
+            }
+
         self._run(('git', 'push', 'origin', 'trevor/integration'))
         listed = self._run(
             (
@@ -123,27 +133,12 @@ class TrevorIntegrationPromoter:
         if not pull_request.startswith('https://github.com/'):
             raise RuntimeError('pull_request_url_invalid')
 
-        self._run(('gh', 'pr', 'merge', pull_request, '--auto', '--merge'))
-        record_operation(
-            self.data_root,
-            'git_merge',
-            status='auto_merge_enabled',
-            subject=pull_request,
-            details={
-                'head': 'trevor/integration',
-                'base': 'main',
-                'merge_method': 'merge',
-                'required_ci': True,
-                'created': created,
-            },
-        )
         return {
             'ok': True,
+            'status': 'awaiting_human_review',
             'branch': branch,
             'pull_request': pull_request,
             'created': created,
-            'auto_merge': True,
-            'merge_method': 'merge',
             'checks': checks,
         }
 
