@@ -317,10 +317,21 @@ if (initial.status !== "queued") {
 }
 
 const taskId = taskIdFromText(initial.text);
-const operationId = createOperationId();
 const legacyRtsProbe = process.env.RTS01_MCP_PROBE_BASELINE === "1" && /^rts01-mcp-probe-\d+-baseline$/.test(taskId);
 const strictAuth = contractField(initial.text, "auth_mode")?.trim().toLowerCase() === "chatgpt";
 const runId = process.env.GITHUB_RUN_ID || "";
+const runAttempt = process.env.GITHUB_RUN_ATTEMPT || "";
+const operationId = strictAuth
+  ? process.env.INBOX_OPERATION_ID || ""
+  : createOperationId();
+if (strictAuth) {
+  const expectedOperationId = `gha-${runId}-${runAttempt}-${taskId}`;
+  if (!runId || !runAttempt || operationId !== expectedOperationId) {
+    throw Object.assign(new Error("RTS operation identity mismatch"), {
+      code: "rts01_operation_identity_mismatch",
+    });
+  }
+}
 const traceId = strictAuth ? crypto.randomUUID() : "";
 const leaseId = strictAuth ? crypto.randomUUID() : "";
 const outputKind = String(contractField(initial.text, "Output") || "").trim().toLowerCase();
