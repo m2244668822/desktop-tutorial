@@ -56,9 +56,12 @@ def load_agent_prompt_profiles(workspace: Path) -> dict[str, dict]:
 def load_global_agent_prompt(workspace: Path) -> str:
     """加載全局自定義指令 (Custom Instructions)"""
     candidates = [
+        workspace / "config" / AGENT_PROFILE_DIRNAME / ".local" / SYNCED_CHATGPT_PROMPT_FILE,
         workspace / SYNCED_CHATGPT_PROMPT_FILE,
         workspace / GLOBAL_CHATGPT_PROMPT_FILE,
         workspace / "config" / GLOBAL_CHATGPT_PROMPT_FILE,
+        workspace / "config" / AGENT_PROFILE_DIRNAME / GLOBAL_CHATGPT_PROMPT_FILE,
+        workspace / "config" / AGENT_PROFILE_DIRNAME / SYNCED_CHATGPT_PROMPT_FILE,
     ]
     for path in candidates:
         if path.exists():
