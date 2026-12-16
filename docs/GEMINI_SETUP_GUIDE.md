@@ -50,7 +50,7 @@
 ### 選項 1：交互式設置（最簡單）
 
 ```bash
-cd /Volumes/智能體/城城城程式
+cd /path/to/workspace
 python3 setup_gemini_complete.py
 ```
 
@@ -83,7 +83,7 @@ source ~/.bash_profile
 **驗證設置：**
 
 ```bash
-echo $GEMINI_API_KEY
+test -n "$GEMINI_API_KEY" && echo "GEMINI_API_KEY is set"
 ```
 
 如果看到您的密鑰前幾個字符，則表示設置成功。
@@ -93,7 +93,7 @@ echo $GEMINI_API_KEY
 建立或編輯配置文件：
 
 ```bash
-cat > /Volumes/智能體/城城城程式/config/gemini_config.json << 'EOF'
+cat > /path/to/workspace/config/gemini_config.json << 'EOF'
 {
     "api_key": "your-api-key-here",
     "model": "gemini-2.0-flash"
@@ -104,7 +104,7 @@ EOF
 設置文件權限（安全）：
 
 ```bash
-chmod 600 /Volumes/智能體/城城城程式/config/gemini_config.json
+chmod 600 /path/to/workspace/config/gemini_config.json
 ```
 
 ---
@@ -113,10 +113,10 @@ chmod 600 /Volumes/智能體/城城城程式/config/gemini_config.json
 
 ```bash
 # 快速驗證所有設置
-bash /Volumes/智能體/城城城程式/quick_start.sh
+bash /path/to/workspace/quick_start.sh
 
 # 或使用完整驗證工具
-python3 /Volumes/智能體/城城城程式/setup_gemini_complete.py
+python3 /path/to/workspace/setup_gemini_complete.py
 # 然後選擇 "4) 驗證設置"
 ```
 
@@ -135,7 +135,7 @@ python3 /Volumes/智能體/城城城程式/setup_gemini_complete.py
 ## 🚀 第 4 步：啟動對話
 
 ```bash
-cd /Volumes/智能體/城城城程式
+cd /path/to/workspace
 python3 start_gemini_memory_chat.py
 ```
 
@@ -200,7 +200,7 @@ python3 start_gemini_memory_chat.py
 
 ```bash
 # 確保配置文件權限為 600 (只有所有者可讀)
-chmod 600 /Volumes/智能體/城城城程式/config/gemini_config.json
+chmod 600 /path/to/workspace/config/gemini_config.json
 
 # 將配置文件加入 .gitignore
 echo "config/gemini_config.json" >> .gitignore
@@ -214,10 +214,10 @@ echo "config/gemini_config.json" >> .gitignore
 
 ```bash
 # 檢查環境變數
-echo $GEMINI_API_KEY
+test -n "$GEMINI_API_KEY" && echo "GEMINI_API_KEY is set"
 
 # 檢查配置文件
-cat /Volumes/智能體/城城城程式/config/gemini_config.json
+test -f /path/to/workspace/config/gemini_config.json && echo 'Local configuration exists'
 
 # 重新設置
 export GEMINI_API_KEY='your-api-key-here'
@@ -237,7 +237,7 @@ pip install --upgrade google-generativeai
 
 ```bash
 # 檢查本地記憶 API
-cd /Volumes/智能體/城城城程式
+cd /path/to/workspace
 python3 -c "from tools.local_memory_api import LocalMemoryAPI; api = LocalMemoryAPI(); print('OK')"
 ```
 

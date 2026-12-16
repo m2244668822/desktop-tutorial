@@ -43,7 +43,7 @@
 - `n8n_watchdog_windows.ps1` 可啟動 n8n。
 - `127.0.0.1:5678/healthz` 回傳 200。
 - Windows Scheduled Task 安裝因權限拒絕失敗，已改用使用者 Startup 資料夾備援：
-  - `C:\Users\pc\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\ChengWorkspaceN8nWatchdog.cmd`
+  - `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\ChengWorkspaceN8nWatchdog.cmd`
 - 目前 watchdog loop 已啟動，n8n 5678 正在監聽。
 
 ### 圖片任務
