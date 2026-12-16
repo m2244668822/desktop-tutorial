@@ -49,7 +49,7 @@ curl -s http://localhost:11434/api/tags --max-time 3 | jq '.models[].name'
 
 ```bash
 # 進入聊天目錄
-cd /Volumes/智能體/城城城程式/500/llama32-chat
+cd /path/to/workspace/500/llama32-chat
 
 # 啟動聊天系統 (改進版)
 python3 offline_local_chat.py
@@ -329,7 +329,7 @@ ps aux | grep ollama | grep serve
 
 ```bash
 # 啟動聊天系統
-cd /Volumes/智能體/城城城程式/500/llama32-chat && python3 offline_local_chat.py
+cd /path/to/workspace/500/llama32-chat && python3 offline_local_chat.py
 
 # 檢查系統狀態
 ps aux | grep ollama | grep serve
@@ -349,7 +349,7 @@ watch -n 1 'top -l 1 | grep PhysMem; ps aux | grep ollama | wc -l'
 ### 文件位置
 
 ```
-/Volumes/智能體/城城城程式/500/llama32-chat/
+/path/to/workspace/500/llama32-chat/
 ├── offline_local_chat.py          ← 改進版聊天系統
 ├── offline_local_chat_fixed.py    ← 備用版本
 ├── data/
@@ -392,7 +392,7 @@ self.model = "phi"          # 使用的模型
 
 ---
 
-**建議**: 立即執行 `cd /Volumes/智能體/城城城程式/500/llama32-chat && python3 offline_local_chat.py` 開始互動式共讀會話！
+**建議**: 立即執行 `cd /path/to/workspace/500/llama32-chat && python3 offline_local_chat.py` 開始互動式共讀會話！
 
 **預期體驗**：
 

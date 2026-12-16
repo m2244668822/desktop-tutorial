@@ -1,7 +1,7 @@
 # SSD -> HDD 轉移與程式編排修整報告（2026-05-17）
 
 ## 1) 轉移結果
-- 來源（SSD）：`/Volumes/智能體/城城城程式`
+- 來源（SSD）：`/path/to/workspace`
 - 目標（HDD）：`/Volumes/For Word/Agent_FastData/城城城程式_full_backup_20260517`
 - 同步方式：`rsync -aH --delete`
 - SSD 釋放動作：`/Volumes/For Word/Agent_FastData/城城城程式_ssd_offload_20260517`
@@ -78,8 +78,8 @@
 ./tools/sync_ssd_to_hdd.sh
 
 # 指定來源/目標
-./tools/sync_ssd_to_hdd.sh "/Volumes/智能體/城城城程式" "/Volumes/For Word/Agent_FastData/城城城程式_full_backup_自訂名稱"
+./tools/sync_ssd_to_hdd.sh "/path/to/workspace" "/Volumes/For Word/Agent_FastData/城城城程式_full_backup_自訂名稱"
 
 # 單獨掃描大小寫衝突
-python3 tools/check_case_collisions.py "/Volumes/智能體/城城城程式"
+python3 tools/check_case_collisions.py "/path/to/workspace"
 ```
