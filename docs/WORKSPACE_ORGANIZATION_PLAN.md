@@ -9,7 +9,7 @@
 ## 📊 提議的目錄結構
 
 ```
-/Volumes/智能體/城城城程式/
+/path/to/workspace/
 │
 ├── 📂 core/                          ← 核心系統文件
 │   ├── autonomous_agent.py            # 中樞神經系統

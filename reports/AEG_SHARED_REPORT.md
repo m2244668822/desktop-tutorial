@@ -1,7 +1,7 @@
 # AEG Shared Retrieval Report
 
 - generated_at: `2026-06-03T02:51:41`
-- source_file: `/Volumes/智能體/城城城程式/data/knowledge_hub/aeg_keyword_graph.json`
+- source_file: `/path/to/workspace/data/knowledge_hub/aeg_keyword_graph.json`
 - sources_seen: `3`
 - text_items: `3340`
 - keywords_count: `120`

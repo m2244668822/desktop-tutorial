@@ -9,7 +9,7 @@
 ## 🏗️ 完整樹狀結構
 
 ```
-/Volumes/智能體/城城城程式/
+/path/to/workspace/
 │
 ├── 📂 docs/                                    ← 📚 文檔和指南 (已整合最新中期改進與系統指南)
 │   ├── QUICK_START_ZH.md

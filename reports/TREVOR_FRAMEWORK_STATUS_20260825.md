@@ -272,9 +272,9 @@ stderr：        0 bytes
 ### 外接卷卸載造成 Python 崩潰
 
 - 證據：macOS crash report 為 `EXC_BAD_ACCESS / SIGBUS`，kernel 指出 backing vnode 被強制卸載。
-- 原因：原 Python 3.12 與工作樹位於 `/Volumes/智能體`，USB 短暫卸載約 3 秒。
+- 原因：原 Python 3.12 與工作樹位於 `/path/to/workspace-volume`，USB 短暫卸載約 3 秒。
 - 修正：本機 backend、HTTPS 與 Graphiti migrator 全部改用內建磁碟 runtime。
-- 結果：目前執行程序沒有開啟 `/Volumes/智能體` 的 runtime dependency。
+- 結果：目前執行程序沒有開啟 `/path/to/workspace-volume` 的 runtime dependency。
 
 ## 尚未完成與執行順序
 

@@ -6,7 +6,7 @@
 
 | 項目 | 實測結果 | 判定 |
 |---|---|---|
-| 正式工作區 | `/Volumes/智能體/城城城程式` | 外接硬碟為唯一正式執行工作區 |
+| 正式工作區 | `/path/to/workspace` | 外接硬碟為唯一正式執行工作區 |
 | Git 分支 | `codex/perob-openclaw-integration-20260602` | 整合分支 |
 | 本地 HEAD | `b584070` | 可追查 |
 | 遠端基線 HEAD | `ed7b646` | 已保留遠端真相來源 |
@@ -34,7 +34,7 @@ clean
 
 | 項目 | 狀態 |
 |---|---|
-| `/Users/user/Desktop/城城城程式` | `已清理` |
+| `/path/to/old-workspace` | `已清理` |
 | 已救援檔案 | `5/5` |
 
 - `.githooks/commit-msg`
@@ -483,7 +483,7 @@ flowchart LR
 ## 8. 可重跑驗證指令
 
 ```bash
-cd "/Volumes/智能體/城城城程式"
+cd "/path/to/workspace"
 python3 tools/generate_system_framework_master_report.py
 python3 -m py_compile core/web_server.py core/openclaw_adapter.py core/knowledge_hub.py desktop_chat_app.py chatgpt_server.py SYSTEM_DIAGNOSTIC.py
 python3 -m unittest tests.test_perob_mainline_health_contract -v

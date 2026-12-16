@@ -223,7 +223,7 @@ print(report)
 ### 代码位置
 
 ```
-/Volumes/智能體/城城城程式/
+/path/to/workspace/
 ├── 500/llama32-chat/
 │   ├── unified_learning_hub.py      (新建)
 │   ├── autonomous_agent.py          (已修改)

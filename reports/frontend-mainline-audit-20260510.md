@@ -5,8 +5,8 @@
 使用者目前實際主用前端不是 `desktop_chat_app.py --web-server`，而是：
 
 - `https://perob.com:5443/Perob`
-- 對應後端：`/Users/user/Desktop/城城城程式/chatgpt_server.py`
-- 對應模板：`/Users/user/Desktop/城城城程式/templates/chat.html`
+- 對應後端：`/path/to/old-workspace/chatgpt_server.py`
+- 對應模板：`/path/to/old-workspace/templates/chat.html`
 
 `/Perob` 路由在 `chatgpt_server.py` 中明確定義為：
 
@@ -24,23 +24,23 @@ def index():
 - 已比對三份模板：
   - `logs/browser-check/deployed-perob.html`
   - `templates/chat.html`
-  - `/Users/user/Desktop/城城城程式/templates/chat.html`
+  - `/path/to/old-workspace/templates/chat.html`
 
 比對結果：
 
-- 部署頁面幾乎等於 `/Users/user/Desktop/城城城程式/templates/chat.html`
+- 部署頁面幾乎等於 `/path/to/old-workspace/templates/chat.html`
 - 與目前 workspace 的 `templates/chat.html` 有大幅差異
 
 ## 主線保留
 
 這些檔案是使用者目前實際主線的一部分，不應刪除：
 
-- `/Users/user/Desktop/城城城程式/chatgpt_server.py`
-- `/Users/user/Desktop/城城城程式/templates/chat.html`
+- `/path/to/old-workspace/chatgpt_server.py`
+- `/path/to/old-workspace/templates/chat.html`
 
 ## Workspace 內非主線前端
 
-以下檔案位於目前 workspace `/Volumes/智能體/城城城程式`，但不是使用者目前主用的 `Perob` 前端主線：
+以下檔案位於目前 workspace `/path/to/workspace`，但不是使用者目前主用的 `Perob` 前端主線：
 
 - `templates/chat.html`
 - `templates/chat_shell.html`
@@ -86,8 +86,8 @@ def index():
 若目標是「只保留使用者現在真的在用的 web server 前端」：
 
 1. 保留桌面專案主線：
-   - `/Users/user/Desktop/城城城程式/chatgpt_server.py`
-   - `/Users/user/Desktop/城城城程式/templates/chat.html`
+   - `/path/to/old-workspace/chatgpt_server.py`
+   - `/path/to/old-workspace/templates/chat.html`
 2. 在目前 workspace 先標記以下為廢棄，而不是立刻刪除：
    - `templates/chat_shell.html`
    - `templates/monitor_shell.html`

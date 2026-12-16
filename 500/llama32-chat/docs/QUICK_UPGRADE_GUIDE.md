@@ -15,7 +15,7 @@
 ### 方案 A: 使用升級工具 (最簡單) ✅
 
 ```bash
-cd /Volumes/智能體/城城城程式/500/llama32-chat
+cd /path/to/workspace/500/llama32-chat
 python3 upgrade_model.py
 ```
 
@@ -51,7 +51,7 @@ ollama pull qwen:14b
 編輯文件:
 
 ```
-/Volumes/智能體/城城城程式/500/llama32-chat/config/autonomous_config.json
+/path/to/workspace/500/llama32-chat/config/autonomous_config.json
 ```
 
 找到:
@@ -71,11 +71,11 @@ ollama pull qwen:14b
 ```bash
 # 升級到 Mistral
 sed -i '' 's/"ollama_model": "llama2"/"ollama_model": "mistral"/g' \
-/Volumes/智能體/城城城程式/500/llama32-chat/config/autonomous_config.json
+/path/to/workspace/500/llama32-chat/config/autonomous_config.json
 
 # 或升級到 Qwen 7B
 sed -i '' 's/"ollama_model": "llama2"/"ollama_model": "qwen:7b"/g' \
-/Volumes/智能體/城城城程式/500/llama32-chat/config/autonomous_config.json
+/path/to/workspace/500/llama32-chat/config/autonomous_config.json
 ```
 
 #### 4️⃣ 重啟系統
@@ -85,7 +85,7 @@ sed -i '' 's/"ollama_model": "llama2"/"ollama_model": "qwen:7b"/g' \
 ollama serve
 
 # 在新終端啟動對話系統
-cd /Volumes/智能體/城城城程式/500/llama32-chat
+cd /path/to/workspace/500/llama32-chat
 python3 offline_local_chat.py
 ```
 
@@ -131,7 +131,7 @@ ping ollama.ai
 ollama pull mistral
 
 # 或指定鏡像源 (中國用戶)
-export OLLAMA_MODELS=/Volumes/智能體/城城城程式/500/llama32-chat/models
+export OLLAMA_MODELS=/path/to/workspace/500/llama32-chat/models
 ollama pull mistral
 ```
 

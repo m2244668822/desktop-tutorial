@@ -191,13 +191,13 @@ crontab -e
 2. 添加以下行（每天 23:50 自動生成）：
 
 ```bash
-50 23 * * * cd /Volumes/智能體/城城城程式 && python3 tools/remotasks_report_generator.py --type daily >> logs/report_generator.log 2>&1
+50 23 * * * cd /path/to/workspace && python3 tools/remotasks_report_generator.py --type daily >> logs/report_generator.log 2>&1
 ```
 
 3. 添加週報（每週日 23:55）：
 
 ```bash
-55 23 * * 0 cd /Volumes/智能體/城城城程式 && python3 tools/remotasks_report_generator.py --type weekly >> logs/report_generator.log 2>&1
+55 23 * * 0 cd /path/to/workspace && python3 tools/remotasks_report_generator.py --type weekly >> logs/report_generator.log 2>&1
 ```
 
 ---
@@ -205,7 +205,7 @@ crontab -e
 ## 📁 檔案結構
 
 ```
-/Volumes/智能體/城城城程式/
+/path/to/workspace/
 ├── tools/
 │   ├── remotasks_revenue_tracker.py      # 收益追蹤器
 │   └── remotasks_report_generator.py     # 報告生成器

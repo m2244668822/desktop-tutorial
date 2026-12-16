@@ -65,7 +65,7 @@
 ### 第 1 步: 啟動系統
 
 ```bash
-cd /Volumes/智能體/城城城程式
+cd /path/to/workspace
 python3 500/llama32-chat/core/agent_core_integration.py
 ```
 

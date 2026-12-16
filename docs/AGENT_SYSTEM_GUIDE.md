@@ -5,7 +5,7 @@
 ### 一鍵啟動（推薦）
 
 ```bash
-cd /Volumes/智能體/城城城程式
+cd /path/to/workspace
 python3 ai_agent_launcher.py
 ```
 
@@ -38,7 +38,7 @@ python3 start_groq_memory_chat.py
 
 ### 2️⃣ **個性化對話風格**
 
-基於你在 ChatGPT 上設置的個性化提示詞：
+以下是可配置的公開示範提示方式：
 
 **回答特徵：**
 
@@ -47,12 +47,10 @@ python3 start_groq_memory_chat.py
 - 主動提示和澄清
 - 前瞻性、Z 世代風格
 
-**用戶背景：**
+**公開示範設定：**
 
-- 26 歲、身心障礙者
-- 社工、心理學者
-- 分散式思考者
-- 喜歡：學習、音樂、設計、宣傳
+- 依使用者授權的任務目標和偏好調整回覆。
+- 私人背景由使用者在本機管理，不納入公開文件。
 
 ### 3️⃣ **智能主題識別**
 
@@ -112,7 +110,7 @@ python3 start_groq_memory_chat.py
 python3 start_groq_memory_chat.py
 # 提問：我的自由業收入結構應該如何規劃？
 # 系統自動：
-# 1. 調用你的完整背景
+# 1. 使用本次任務授權的上下文
 # 2. 用樹狀圖分類法
 # 3. 整合心理學知識
 # 4. 記錄為學習記錄
@@ -200,7 +198,7 @@ A:
 
 ```bash
 # GROQ API 在 .env 文件中：
-cat /Volumes/智能體/城城城程式/500/llama32-chat/.env
+test -f /path/to/workspace/500/llama32-chat/.env && echo 'Local configuration exists'
 ```
 
 ### Q: 如何重新初始化記憶？

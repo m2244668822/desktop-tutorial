@@ -69,7 +69,7 @@ ollama serve
 在另一個終端：
 
 ```bash
-cd /Volumes/智能體/城城城程式/500/llama32-chat
+cd /path/to/workspace/500/llama32-chat
 
 # 使用本地數據啟動
 python core/chat.py --interactive --local-mode
@@ -149,7 +149,7 @@ You: 總結我的大腦健康討論
 ### 知識庫位置
 
 ```
-/Volumes/智能體/城城城程式/500/llama32-chat/
+/path/to/workspace/500/llama32-chat/
 ├── data/local_knowledge/
 │   ├── local_knowledge_base.json      # 所有消息
 │   ├── import_summary.json             # 導入統計
@@ -322,7 +322,7 @@ user> exit
 ollama serve
 
 # 終端 2：啟動對話
-cd /Volumes/智能體/城城城程式/500/llama32-chat
+cd /path/to/workspace/500/llama32-chat
 python core/chat.py --interactive --local-mode
 
 # 開始對話

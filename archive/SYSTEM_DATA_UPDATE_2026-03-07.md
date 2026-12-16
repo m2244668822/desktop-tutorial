@@ -36,7 +36,7 @@
 #### 1. 新文件: `offline_local_chat_fixed.py`
 
 ```
-位置: /Volumes/智能體/城城城程式/500/llama32-chat/
+位置: /path/to/workspace/500/llama32-chat/
 大小: ~600 行代碼
 版本: v2.0
 特性:
@@ -198,7 +198,7 @@ API 配置:
 
 ```bash
 # 返回步驟
-cd /Volumes/智能體/城城城程式/500/llama32-chat
+cd /path/to/workspace/500/llama32-chat
 
 # 執行改進版本
 python3 offline_local_chat_fixed.py
@@ -345,7 +345,7 @@ ollama serve
 ollama list
 
 # 執行改進版聊天
-cd /Volumes/智能體/城城城程式/500/llama32-chat
+cd /path/to/workspace/500/llama32-chat
 python3 offline_local_chat_fixed.py
 
 # 檢查 API

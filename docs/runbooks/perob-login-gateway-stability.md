@@ -33,7 +33,7 @@ flowchart LR
 ## 3) Git 對齊規範（登入前）
 
 ```bash
-cd /Volumes/智能體/城城城程式
+cd /path/to/workspace
 git fetch origin
 git status -sb
 ```
@@ -66,7 +66,7 @@ curl -k -I -m 6 --resolve perob.com:5443:127.0.0.1 \
 ## 5) 快速啟動（建議固定用）
 
 ```bash
-cd /Volumes/智能體/城城城程式
+cd /path/to/workspace
 bash tools/manage_perob_stack.sh restart
 ```
 
@@ -86,13 +86,13 @@ lsof -nP -iTCP:5443 -sTCP:LISTEN
 
 ### Step 2：若 `5001` 沒在聽
 ```bash
-cd /Volumes/智能體/城城城程式
+cd /path/to/workspace
 python3 system_main.py web --host 127.0.0.1 --port 5001 --energy-lite
 ```
 
 ### Step 3：若 `5443` 沒在聽
 ```bash
-cd /Volumes/智能體/城城城程式
+cd /path/to/workspace
 python3 tools/https_local_proxy.py \
   --listen-host 0.0.0.0 \
   --listen-port 5443 \
@@ -116,7 +116,7 @@ python3 tools/https_local_proxy.py \
 ## 8) 最小維運指令清單（可直接貼）
 
 ```bash
-cd /Volumes/智能體/城城城程式
+cd /path/to/workspace
 git fetch origin
 git status -sb
 bash tools/manage_perob_stack.sh restart
@@ -143,7 +143,7 @@ AEG 會定期更新關鍵字關聯圖，供智能體協作檢索。為避免每�
 需要把最新狀態正式存檔時，執行：
 
 ```bash
-cd /Volumes/智能體/城城城程式
+cd /path/to/workspace
 python3 tools/write_aeg_shared_report.py --canonical
 ```
 

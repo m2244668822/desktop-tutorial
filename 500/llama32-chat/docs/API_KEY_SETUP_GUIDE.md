@@ -18,7 +18,7 @@
 進入配置目錄並複製 `.env.example` 為 `.env`：
 
 ```bash
-cd /Volumes/智能體/城城城程式/500/llama32-chat/config
+cd /path/to/workspace/500/llama32-chat/config
 cp .env.example .env
 ```
 
@@ -277,7 +277,7 @@ python core/chat.py --interactive
 
 ```bash
 # 進入主目錄
-cd /Volumes/智能體/城城城程式/500/llama32-chat
+cd /path/to/workspace/500/llama32-chat
 
 # 啟動互動模式
 python core/chat.py --interactive
