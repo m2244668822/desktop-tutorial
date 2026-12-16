@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -18,6 +19,9 @@ import { classifyMechanicalActions, contractHash, currentTaskEnvelope, taskIdFro
 import { contractField, routeInboxTask } from "./executor_router.js";
 import { normalizeProjectReference } from "./project_reference.js";
 import { buildTerminalResult, createOperationId } from "./operation.js";
+import { inspectTrainingProfile, runTrainingExecutor, stageReviewArtifact } from "./training_executor.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const operationA = createOperationId();
 const operationB = createOperationId();
@@ -150,6 +154,221 @@ executor      auto
 `;
 assert.equal(routeInboxTask(mechanicalRouteText, readyCaps).selected_executor, "inbox-daemon");
 assert.equal(routeInboxTask(mechanicalRouteText, readyCaps).route, "mechanical");
+
+const trainingRouteText = `task_id       training-route
+route         training
+executor      auto
+training_profile moe-taxonomy-305-v1
+headless_contract_sha256 ${"a".repeat(64)}
+`;
+assert.deepEqual(routeInboxTask(trainingRouteText, readyCaps), {
+  ok: true,
+  route: "training",
+  requested_executor: "auto",
+  selected_executor: "training",
+  reason: "bounded_training_profile_selected",
+  code: "ok",
+  headless: true,
+  requires_ui: false,
+  training_profile: "moe-taxonomy-305-v1",
+  headless_contract_sha256: "a".repeat(64),
+});
+assert.equal(
+  routeInboxTask(trainingRouteText.replace(`training_profile moe-taxonomy-305-v1\n`, ""), readyCaps).code,
+  "training_profile_required"
+);
+assert.equal(
+  routeInboxTask(trainingRouteText.replace("headless_contract_sha256 " + "a".repeat(64), "headless_contract_sha256 not-a-hash"), readyCaps).code,
+  "headless_contract_hash_invalid"
+);
+assert.equal(
+  routeInboxTask(trainingRouteText.replace("executor      auto", "executor      codex"), readyCaps).code,
+  "executor_mismatch"
+);
+assert.equal(
+  routeInboxTask(trainingRouteText.replace("route         training", "route         typo"), readyCaps).code,
+  "invalid_route"
+);
+assert.equal(
+  routeInboxTask(trainingRouteText.replace("route         training", "route         agentic").replace("executor      auto", "executor      training"), readyCaps).code,
+  "executor_mismatch"
+);
+
+const genericTrainingInbox = `---
+status: queued
+---
+
+## 現在這一份契約
+
+task_id       generic-training-deny
+route         training
+executor      auto
+training_profile moe-taxonomy-305-v1
+headless_contract_sha256 ${"a".repeat(64)}
+auth_mode     chatgpt
+project       desktop-tutorial
+Goal          train with the dedicated training route only
+`;
+const genericTrainingRoot = fs.mkdtempSync(path.join(os.tmpdir(), "agentic-training-route-deny-"));
+try {
+  const genericTrainingInboxPath = path.join(genericTrainingRoot, "chatgpt-inbox.md");
+  fs.writeFileSync(genericTrainingInboxPath, genericTrainingInbox, "utf8");
+  const genericTrainingResult = spawnSync(
+    process.execPath,
+    [path.join(__dirname, "agentic_executor.js")],
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        VAULT_WORKSPACE_ROOT: genericTrainingRoot,
+        INBOX_PATH: genericTrainingInboxPath,
+      },
+    }
+  );
+  assert.equal(genericTrainingResult.status, 4, genericTrainingResult.stderr);
+  assert.match(genericTrainingResult.stderr, /route rejected/);
+  assert.equal(fs.readFileSync(genericTrainingInboxPath, "utf8"), genericTrainingInbox);
+} finally {
+  fs.rmSync(genericTrainingRoot, { recursive: true, force: true });
+}
+
+const trainingExecutorRoot = fs.mkdtempSync(path.join(os.tmpdir(), "training-executor-unapproved-"));
+try {
+  const llmTrainingDir = path.join(trainingExecutorRoot, "llm-training");
+  fs.mkdirSync(llmTrainingDir, { recursive: true });
+  const headlessContract = {
+    schema_version: 1,
+    contract_type: "training",
+    status: "proposed",
+    execution_mode: "headless",
+    training_contract_path: "llm-training/llm-training-contract.moe-taxonomy-305-candidate.json",
+    output_dir: "llm-training/.data/moe-taxonomy-305-candidate-runs",
+    result_path: "llm-training/.data/moe-taxonomy-305-candidate-runs/run-001/result.json",
+    timeout_seconds: 1800,
+    allow_publish: false,
+    allow_promotion: false,
+    allow_review_artifact_upload: true,
+    require_clean_identity: true,
+    result_evidence_required: true,
+    approval_state: "human_review_required",
+  };
+  const trainingContract = {
+    schema_version: 1,
+    status: "proposed",
+    approval_state: "human_review_required",
+    allow_model_download: false,
+  };
+  const headlessPath = path.join(llmTrainingDir, "headless-training-contract.moe-taxonomy-305-candidate.json");
+  fs.writeFileSync(headlessPath, JSON.stringify(headlessContract, null, 2) + "\n", "utf8");
+  fs.writeFileSync(
+    path.join(llmTrainingDir, "llm-training-contract.moe-taxonomy-305-candidate.json"),
+    JSON.stringify(trainingContract, null, 2) + "\n",
+    "utf8"
+  );
+  const pinnedHeadlessHash = crypto.createHash("sha256").update(fs.readFileSync(headlessPath)).digest("hex");
+  assert.equal(
+    inspectTrainingProfile("moe-taxonomy-305-v1", pinnedHeadlessHash, trainingExecutorRoot).code,
+    "headless_contract_not_approved"
+  );
+
+  const trainingInboxPath = path.join(trainingExecutorRoot, "chatgpt-inbox.md");
+  const trainingInbox = `---
+status: queued
+---
+
+## 現在這一份契約
+
+task_id       training-unapproved-test
+route         training
+executor      auto
+training_profile moe-taxonomy-305-v1
+headless_contract_sha256 ${pinnedHeadlessHash}
+Goal          verify the trainer remains gated before human approval
+
+## Result
+`;
+  fs.writeFileSync(trainingInboxPath, trainingInbox, "utf8");
+  const result = runTrainingExecutor({
+    inboxPath: trainingInboxPath,
+    workspaceRoot: trainingExecutorRoot,
+    env: {
+      ...process.env,
+      GITHUB_RUN_ID: "42",
+      GITHUB_RUN_ATTEMPT: "1",
+      INBOX_EXECUTOR_ID: "training-executor-test",
+      INBOX_EXECUTOR_TYPE: "external",
+      INBOX_EXECUTOR_PROVIDER: "white-studio",
+      INBOX_EXECUTOR_PRODUCT: "training-executor",
+      INBOX_EXECUTOR_MODE: "test",
+      INBOX_EXECUTOR_VERSION: "e2e",
+      INBOX_EXECUTOR_CAPABILITIES: "bounded-training",
+    },
+    processRunner: () => { throw new Error("unapproved training must not start"); },
+  });
+  assert.equal(result.exitCode, 5);
+  const blockedTraining = fs.readFileSync(trainingInboxPath, "utf8");
+  assert.match(blockedTraining, /^status: blocked$/m);
+  assert.match(blockedTraining, /- code：`headless_contract_not_approved`/);
+  assert.match(blockedTraining, /- selected_executor：`training`/);
+} finally {
+  fs.rmSync(trainingExecutorRoot, { recursive: true, force: true });
+}
+
+const reviewArtifactRoot = fs.mkdtempSync(path.join(os.tmpdir(), "training-review-artifact-e2e-"));
+let reviewArtifactDir = "";
+try {
+  const outputRelative = "llm-training/.data/runs";
+  const outputRoot = path.join(reviewArtifactRoot, outputRelative);
+  const bundleRelative = "bundles/adapter.zip";
+  const bundlePath = path.join(outputRoot, bundleRelative);
+  const evidenceRelative = `${outputRelative}/run-001/result.json`;
+  const evidencePath = path.join(reviewArtifactRoot, evidenceRelative);
+  fs.mkdirSync(path.dirname(bundlePath), { recursive: true });
+  fs.mkdirSync(path.dirname(evidencePath), { recursive: true });
+  fs.writeFileSync(bundlePath, "verified adapter fixture\n", "utf8");
+  const bundleSha256 = crypto.createHash("sha256").update(fs.readFileSync(bundlePath)).digest("hex");
+  const headlessResult = {
+    status: "completed",
+    evidence_path: evidencePath,
+    repository_commit: "a".repeat(40),
+    headless_contract_sha256: "b".repeat(64),
+    training_contract_sha256: "c".repeat(64),
+    training_summary: {
+      identity: { dataset_sha256: "d".repeat(64), code_commit: "a".repeat(40) },
+      artifact: { bundle_path: bundleRelative, bundle_sha256: bundleSha256 },
+    },
+  };
+  fs.writeFileSync(evidencePath, JSON.stringify(headlessResult, null, 2) + "\n", "utf8");
+  reviewArtifactDir = stageReviewArtifact(
+    reviewArtifactRoot,
+    outputRelative,
+    headlessResult,
+    evidenceRelative,
+    "review-artifact-test"
+  );
+  const stagedNames = fs.readdirSync(reviewArtifactDir).sort();
+  assert.deepEqual(stagedNames, [
+    "adapter-bundle.zip",
+    "headless-training-result.json",
+    "training-review-manifest.json",
+  ]);
+  assert.equal(
+    crypto.createHash("sha256").update(fs.readFileSync(path.join(reviewArtifactDir, "adapter-bundle.zip"))).digest("hex"),
+    bundleSha256
+  );
+  const stagedEvidence = JSON.parse(fs.readFileSync(path.join(reviewArtifactDir, "headless-training-result.json"), "utf8"));
+  assert.equal(stagedEvidence.evidence_path, evidenceRelative);
+  assert.equal(stagedEvidence.training_summary.artifact.bundle_path, "adapter-bundle.zip");
+  assert.doesNotMatch(JSON.stringify(stagedEvidence), new RegExp(reviewArtifactRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  const reviewManifest = JSON.parse(fs.readFileSync(path.join(reviewArtifactDir, "training-review-manifest.json"), "utf8"));
+  assert.equal(reviewManifest.adapter_bundle_sha256, bundleSha256);
+  assert.equal(reviewManifest.dataset_sha256, "d".repeat(64));
+  assert.equal(reviewManifest.publish_allowed, false);
+  assert.equal(reviewManifest.promotion_allowed, false);
+} finally {
+  if (reviewArtifactDir) fs.rmSync(reviewArtifactDir, { recursive: true, force: true });
+  fs.rmSync(reviewArtifactRoot, { recursive: true, force: true });
+}
 
 const longLivedInbox = `---
 status: queued
@@ -365,7 +584,6 @@ assert.equal(declaredDaemon.executor_product, "inbox-executor");
 assert.notEqual(declaredDaemon.executor_id, "codex");
 assert.notEqual(declaredDaemon.executor_id, "cursor");
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "executor-identity-e2e-"));
 try {
   const inboxDir = path.join(tempRoot, "智能體");
