@@ -42,7 +42,7 @@
 # 1. 關閉 VS Code 或將其最小化
 # 2. 關閉不必要的瀏覽器標籤頁
 # 3. 使用優化版聊天系統（支持本地知識庫回答）
-cd /Volumes/智能體/城城城程式/500/llama32-chat
+cd /path/to/workspace/500/llama32-chat
 python3 offline_local_chat_optimized.py
 ```
 
@@ -112,7 +112,7 @@ python3 offline_local_chat_optimized.py
 **使用方法**:
 
 ```bash
-cd /Volumes/智能體/城城城程式/500/llama32-chat
+cd /path/to/workspace/500/llama32-chat
 python3 offline_local_chat_optimized.py
 ```
 
@@ -132,7 +132,7 @@ python3 offline_local_chat_optimized.py
 **使用方法**:
 
 ```bash
-cd /Volumes/智能體/城城城程式
+cd /path/to/workspace
 python3 SYSTEM_DIAGNOSTIC.py
 ```
 
@@ -171,14 +171,14 @@ API 可用性        ✅ 正常    可訪問
 ### 步驟 1: 檢查系統狀態
 
 ```bash
-cd /Volumes/智能體/城城城程式
+cd /path/to/workspace
 python3 SYSTEM_DIAGNOSTIC.py
 ```
 
 ### 步驟 2: 啟動優化版聊天系統
 
 ```bash
-cd /Volumes/智能體/城城城程式/500/llama32-chat
+cd /path/to/workspace/500/llama32-chat
 python3 offline_local_chat_optimized.py
 ```
 

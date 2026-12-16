@@ -1,10 +1,10 @@
 # Mainline RAG Report
 
 - generated_at: 2026-05-19T10:03:50
-- workspace: `/Volumes/智能體/城城城程式`
+- workspace: `/path/to/workspace`
 - documents: `15`
 - chunks: `314`
-- ingestion_dir: `/Volumes/智能體/城城城程式/data/knowledge_hub/ingestion`
+- ingestion_dir: `/path/to/workspace/data/knowledge_hub/ingestion`
 
 ## Mainline Scope
 

@@ -66,10 +66,10 @@ crontab -e
 
 ```bash
 # 每日報告
-50 23 * * * cd /Volumes/智能體/城城城程式 && python3 tools/remotasks_report_generator.py --type daily >> logs/report_generator.log 2>&1
+50 23 * * * cd /path/to/workspace && python3 tools/remotasks_report_generator.py --type daily >> logs/report_generator.log 2>&1
 
 # 每週報告（每週日 23:55）
-55 23 * * 0 cd /Volumes/智能體/城城城程式 && python3 tools/remotasks_report_generator.py --type weekly >> logs/report_generator.log 2>&1
+55 23 * * 0 cd /path/to/workspace && python3 tools/remotasks_report_generator.py --type weekly >> logs/report_generator.log 2>&1
 ```
 
 ### 驗證 cron 任務
@@ -202,7 +202,7 @@ python3 tools/remotasks_revenue_tracker.py list
 cat logs/report_generator.log
 
 # 3. 手動測試完整路徑
-/usr/local/bin/python3 /Volumes/智能體/城城城程式/tools/remotasks_report_generator.py --type daily
+/usr/local/bin/python3 /path/to/workspace/tools/remotasks_report_generator.py --type daily
 ```
 
 ### 問題：CSV 在 Excel 中文亂碼
