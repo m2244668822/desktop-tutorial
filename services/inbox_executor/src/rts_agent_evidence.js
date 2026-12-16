@@ -4,6 +4,8 @@ function classifyError(value) {
   if (/timed? ?out|etimedout/i.test(text)) return "timeout";
   if (/schema|invalid (?:argument|parameters)/i.test(text)) return "invalid_tool_contract";
   if (/not (?:available|found|exposed)|unknown tool|no .*tools/i.test(text)) return "tool_unavailable";
+  if (/(?:usage|rate)\s*limit|quota|too many requests|\b429\b/i.test(text)) return "quota_or_rate_limit";
+  if (/not logged in|unauthorized|re-authenticate|login required|authentication|\b401\b|\b403\b/i.test(text)) return "auth_required";
   if (/failed to|error|cannot|could not|refus/i.test(text)) return "other_error";
   return "none";
 }
@@ -11,15 +13,24 @@ function classifyError(value) {
 export const fixtureTools = ["workspace_list", "runtime_capabilities", "workspace_read", "runtime_run_test"];
 export const fixtureServer = "rts01-fixture";
 
+/**
+ * Summarize Codex JSONL events and stderr into sanitized diagnostics without
+ * retaining raw prompts, outputs, or credentials.
+ */
 export function inspectRtsAgentEvents(stdout, stderr) {
   const calls = [];
+  const eventTypes = new Set();
   let final = "";
-  let errors = new Set();
+  const errors = new Set();
   for (const line of String(stdout || "").split(/\r?\n/)) {
     let event;
     try { event = JSON.parse(line); } catch { continue; }
+    if (typeof event.type === "string" && /^[a-z0-9_.-]{1,40}$/i.test(event.type)) {
+      eventTypes.add(event.type);
+    }
     if (event.type === "error" || event.type === "turn.failed") {
-      errors.add(classifyError(event.message || event.error?.message));
+      const classified = classifyError(event.message || event.error?.message);
+      errors.add(classified === "none" ? "other_error" : classified);
     }
     const item = event.item;
     if (!item) continue;
@@ -34,9 +45,22 @@ export function inspectRtsAgentEvents(stdout, stderr) {
       error: classifyError(item.error?.message),
     });
   }
-  errors.add(classifyError(stderr));
+  const stderrText = String(stderr || "").trim();
+  const stderrClass = classifyError(stderrText);
+  if (stderrClass !== "none") {
+    errors.add(stderrClass);
+  } else if (stderrText && !final) {
+    errors.add("unclassified_stderr");
+  }
   errors.delete("none");
-  return { final, calls, errors: [...errors], final_hint: classifyError(final) };
+  return {
+    final,
+    calls,
+    errors: [...errors],
+    event_types: [...eventTypes],
+    stderr_non_empty: Boolean(stderrText),
+    final_hint: classifyError(final),
+  };
 }
 
 export function classifyRtsReport(final, expectedRoot, pathApi) {
