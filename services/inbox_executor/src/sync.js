@@ -20,6 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readInbox, resolveInboxPath, contractHash, taskIdFromText } from "./inbox.js";
 import { lookupAttempt, patchAttempt } from "./attempts.js";
+import { commitInboxOnly, verifyPushScopeOnly } from "./inbox_commit_guard.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const vaultRoot = path.resolve(
@@ -132,6 +133,16 @@ if (remoteText) {
       log("remote_state_unchanged");
       process.exit(0);
     }
+    const scopeCheck = verifyPushScopeOnly({
+      vaultRoot,
+      upstreamRef: `${remote}/${branch}`,
+      inboxRel,
+      env: pushEnv,
+    });
+    if (!scopeCheck.ok) {
+      log(`push_blocked reason=${scopeCheck.code} extra_count=${scopeCheck.extraCount}; remote_state_unchanged`);
+      process.exit(0);
+    }
     const push = spawnSync("git", ["push", remote, `HEAD:${branch}`], {
       cwd: vaultRoot,
       encoding: "utf8",
@@ -210,15 +221,25 @@ const env = {
   GIT_COMMITTER_EMAIL: authorEmail,
 };
 
-mustGit(["add", "--", inboxRel]);
 const msg = `inbox-daemon: ${after.status} chatgpt-inbox (${new Date().toISOString()})`;
-const commit = spawnSync("git", ["commit", "-m", msg], {
-  cwd: vaultRoot,
-  encoding: "utf8",
+const commitResult = commitInboxOnly({
+  vaultRoot,
+  inboxRel,
+  message: msg,
   env,
 });
-if (commit.status !== 0) {
-  log(`commit_failed: ${(commit.stderr || commit.stdout || "").slice(0, 400)}`);
+if (!commitResult.ok) {
+  if (commitResult.code === "unrelated_staged_files") {
+    log(
+      `commit_blocked reason=${commitResult.code} count=${commitResult.unrelatedCount}; remote_state_unchanged`
+    );
+    patchAttempt(vaultRoot, taskIdFromText(after.text), {
+      writeback_pending: true,
+      pushed: false,
+    });
+    process.exit(0);
+  }
+  log(`${commitResult.code}: ${commitResult.detail || "commit scope guard rejected commit"}`);
   process.exit(5);
 }
 log("commit_ok");
@@ -244,6 +265,21 @@ log("commit_ok");
 }
 
 {
+  const scopeCheck = verifyPushScopeOnly({
+    vaultRoot,
+    upstreamRef: `${remote}/${branch}`,
+    inboxRel,
+    env,
+  });
+  if (!scopeCheck.ok) {
+    log(`push_blocked reason=${scopeCheck.code} extra_count=${scopeCheck.extraCount}; remote_state_unchanged`);
+    const blocked = readInbox(inboxPath);
+    patchAttempt(vaultRoot, taskIdFromText(blocked.text), {
+      writeback_pending: true,
+      pushed: false,
+    });
+    process.exit(0);
+  }
   const push = spawnSync("git", ["push", remote, `HEAD:${branch}`], {
     cwd: vaultRoot,
     encoding: "utf8",

@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "default_decision": "deny",
+  "forbidden_prefixes": [
+    "config/agent_profiles/.local/",
+    "500/llama32-chat/data/local_knowledge/"
+  ],
+  "forbidden_exact": [
+    "config/agent_profiles/.local"
+  ],
+  "forbidden_filenames": [
+    ".env",
+    ".env.local"
+  ],
+  "scopes": {
+    "read_only": {
+      "allow_publish": false,
+      "requires_explicit_approval": true,
+      "allowed_paths": []
+    },
+    "inbox_writeback": {
+      "allow_publish": true,
+      "requires_explicit_approval": false,
+      "allowed_paths": [
+        "智能體/chatgpt-inbox.md"
+      ]
+    },
+    "public_snapshot_publish": {
+      "allow_publish": true,
+      "requires_explicit_approval": true,
+      "require_approved_blob_sha": true,
+      "allowed_paths": [
+        "config/agent_profiles/synced_chatgpt_custom_instructions.md",
+        "config/agent_profiles/synced_chatgpt_custom_instructions.json"
+      ]
+    }
+  }
+}

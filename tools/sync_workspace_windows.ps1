@@ -43,6 +43,7 @@ try {
     Log "Case scan: skipped/failed ($($_.Exception.Message))"
 }
 
+$privateLocalDir = Join-Path $Source "config\agent_profiles\.local"
 $modeArg = if ($MirrorDelete) { "/MIR" } else { "/E" }
 Log ""
 Log "[2/4] Sync files with robocopy ($modeArg)..."
@@ -57,7 +58,8 @@ $robocopyArgs = @(
     "/W:1",
     "/FFT",
     "/XJ",
-    "/XD", ".git", ".venv", ".venv312", "node_modules", "archive"
+    "/XD", ".git", ".venv", ".venv312", "node_modules", "archive", $privateLocalDir,
+    "/XF", ".env", ".env.local"
 )
 & robocopy @robocopyArgs | Tee-Object -FilePath $logFile -Append
 $rc = $LASTEXITCODE
@@ -80,7 +82,8 @@ $dryArgs = @(
     "/W:0",
     "/FFT",
     "/XJ",
-    "/XD", ".git", ".venv", ".venv312", "node_modules", "archive"
+    "/XD", ".git", ".venv", ".venv312", "node_modules", "archive", $privateLocalDir,
+    "/XF", ".env", ".env.local"
 )
 & robocopy @dryArgs | Tee-Object -FilePath $logFile -Append
 $dryRc = $LASTEXITCODE

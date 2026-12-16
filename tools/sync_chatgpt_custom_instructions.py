@@ -121,6 +121,23 @@ def render_markdown(payload: dict[str, str]) -> str:
     return "\n".join(lines)
 
 
+def _restrict_private_dir_permissions(profile_dir: Path) -> None:
+    if os.name == "posix":
+        profile_dir.chmod(0o700)
+        return
+    if os.name == "nt":
+        user = os.environ.get("USERNAME", "").strip()
+        domain = os.environ.get("USERDOMAIN", "").strip()
+        principal = f"{domain}\\{user}" if domain and user else user
+        if not principal:
+            return
+        subprocess.run(
+            ["icacls", str(profile_dir), "/inheritance:r", "/grant:r", f"{principal}:(OI)(CI)F"],
+            check=False,
+            capture_output=True,
+        )
+
+
 def write_outputs(payload: dict[str, str], workspace: Path = BASE_DIR) -> None:
     profile_dir = workspace / PRIVATE_DIR
     for parent in (profile_dir, *profile_dir.parents):
@@ -130,8 +147,7 @@ def write_outputs(payload: dict[str, str], workspace: Path = BASE_DIR) -> None:
     if tracked.stdout:
         raise RuntimeError('Private output directory contains tracked files')
     profile_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if os.name == 'posix':
-        profile_dir.chmod(0o700)
+    _restrict_private_dir_permissions(profile_dir)
     def private_write(name: str, content: str) -> None:
         target = profile_dir / name
         if target.is_symlink():

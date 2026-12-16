@@ -2,4 +2,21 @@
 set -eu
 root=$(git rev-parse --show-toplevel)
 cd "$root"
-python3 tools/privacy_gate.py
+
+resolve_python() {
+  for cand in "$root/.venv/Scripts/python.exe" "$root/.venv/bin/python" python3 python; do
+    if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sys" >/dev/null 2>&1; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+PY="$(resolve_python || true)"
+if [ -z "$PY" ]; then
+  echo "[pre-commit] Python interpreter unavailable; blocking commit (fail-closed)" >&2
+  exit 1
+fi
+
+"$PY" tools/privacy_gate.py

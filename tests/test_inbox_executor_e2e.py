@@ -11,6 +11,8 @@ NODE_FILES = (
     ROOT / "services" / "inbox_executor" / "src" / "executor_router.js",
     ROOT / "services" / "inbox_executor" / "src" / "router_cli.js",
     ROOT / "services" / "inbox_executor" / "src" / "agentic_executor.js",
+    ROOT / "services" / "inbox_executor" / "src" / "inbox_commit_guard.js",
+    ROOT / "services" / "inbox_executor" / "src" / "sync.js",
     ROOT / "services" / "inbox_executor" / "src" / "queue_cli.js",
     ROOT / "services" / "inbox_executor" / "src" / "queue_e2e.js",
 )

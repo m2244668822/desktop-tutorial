@@ -14,9 +14,25 @@ from collections import defaultdict
 from pathlib import Path
 
 
+EXCLUDED_DIR_NAMES = {".git"}
+EXCLUDED_REL_PREFIXES = ("config/agent_profiles/.local",)
+
+
+def _is_excluded_dir(base: Path, dir_path: Path) -> bool:
+    if dir_path.name in EXCLUDED_DIR_NAMES:
+        return True
+    try:
+        rel = dir_path.relative_to(base).as_posix().casefold()
+    except ValueError:
+        return False
+    return any(rel == prefix or rel.startswith(prefix + "/") for prefix in EXCLUDED_REL_PREFIXES)
+
+
 def find_collisions(base: Path) -> list[dict]:
     collisions: list[dict] = []
     for root, dirs, files in os.walk(base):
+        root_path = Path(root)
+        dirs[:] = [d for d in dirs if not _is_excluded_dir(base, root_path / d)]
         bucket: dict[str, list[str]] = defaultdict(list)
         for name in dirs + files:
             bucket[name.casefold()].append(name)
@@ -24,7 +40,7 @@ def find_collisions(base: Path) -> list[dict]:
         if clash:
             collisions.append(
                 {
-                    "path": str(Path(root)),
+                    "path": str(root_path),
                     "collisions": clash,
                 }
             )
