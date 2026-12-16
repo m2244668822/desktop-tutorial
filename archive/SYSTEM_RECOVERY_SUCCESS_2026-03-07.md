@@ -149,7 +149,7 @@ API 端點:
 
 ```bash
 # 立即啟動改進版聊天系統
-cd /Volumes/智能體/城城城程式/500/llama32-chat
+cd /path/to/workspace/500/llama32-chat
 python3 offline_local_chat.py
 
 # 或使用改進版本（帶詳細日誌）

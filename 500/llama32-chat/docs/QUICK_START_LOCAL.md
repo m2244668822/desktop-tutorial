@@ -72,7 +72,7 @@ ollama pull mistral         # 更快更聰明
 ### 步驟 2：啟動您的本地 AI 助手（現在可做）
 
 ```bash
-cd /Volumes/智能體/城城城程式/500/llama32-chat
+cd /path/to/workspace/500/llama32-chat
 
 # 方式 1：使用本地模式（推薦）
 python core/chat.py --interactive --local-mode
@@ -342,7 +342,7 @@ A: Ollama 自動檢測 NVIDIA/AMD GPU
 ollama serve
 
 # 終端 2
-cd /Volumes/智能體/城城城程式/500/llama32-chat
+cd /path/to/workspace/500/llama32-chat
 python core/chat.py --interactive --local-mode
 
 # 開始您的對話

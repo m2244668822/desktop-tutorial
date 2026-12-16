@@ -123,7 +123,7 @@ $ grep "wait_timeout" offline_local_chat.py
 ### 🧪 測試 1: 系統啟動
 
 ```bash
-cd /Volumes/智能體/城城城程式/500/llama32-chat
+cd /path/to/workspace/500/llama32-chat
 python3 -c "from offline_local_chat import OfflineLocalChat; c = OfflineLocalChat()"
 
 【結果】
@@ -257,7 +257,7 @@ curl -s -X POST http://localhost:11434/api/chat \
 
 ```bash
 # 1. 進入聊天目錄
-cd /Volumes/智能體/城城城程式/500/llama32-chat
+cd /path/to/workspace/500/llama32-chat
 
 # 2. 啟動改進版聊天系統
 python3 offline_local_chat.py
