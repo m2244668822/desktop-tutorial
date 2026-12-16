@@ -38,6 +38,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-ci.lock
 
+      - name: Reject private personalization in Git index
+        run: python tools/privacy_gate.py
+
       - name: Reject embedded secrets
         run: python tools/scan_secrets.py
 
