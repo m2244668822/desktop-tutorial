@@ -238,13 +238,13 @@ if __name__ == "__main__":
     sys.log_task(
         task_category="resume",
         task_name="完成個人履歷與平台簡歷",
-        description="根據用戶信息創建中英雙語履歷，強調精神醫療背景",
+        description="使用合成資料示範中英雙語履歷整理",
         status="completed",
         time_spent=120,
         results={"documents_created": 3, "bilingual_coverage": "100%"},
         insights=[
             "完整的中英雙語對照提高國際競爭力",
-            "充分利用獨特背景（精神醫療+社工）作為差異化優勢",
+            "依職缺需求整理已核准的專業經歷",
         ],
     )
 

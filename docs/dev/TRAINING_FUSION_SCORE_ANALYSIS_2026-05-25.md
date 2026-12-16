@@ -11,8 +11,8 @@
 | 驗證項目 | 結果 | 摘要 |
 |---|---|---|
 | 語法編譯(py_compile) | PASS | - |
-| 前端訓練路徑(不跑外部工具) | PASS | ⏹️ 空間 [城城城程式] 背景監控已停止 |
-| 外部申請扣分標記 | WARN | ⏹️ 空間 [城城城程式] 背景監控已停止 |
+| 前端訓練路徑(不跑外部工具) | PASS | ⏹️ 空間 [workspace] 背景監控已停止 |
+| 外部申請扣分標記 | WARN | ⏹️ 空間 [workspace] 背景監控已停止 |
 | 關鍵文件鏈結完整性 | PASS | 全部存在 |
 
 ## 3) 訓練評分（依規則扣分）
@@ -21,10 +21,10 @@
 - 今日評分：`100`
 - 扣分事件來源：`data/agent_penalty_events.jsonl`
 
-## 4) 生活化內容優化（躁鬱症發作後 × 過度思考）
-- `rumination（反芻）`：像腦內反覆播放同一個失敗片段，愈想愈卡。
-- `racing thoughts（思緒奔馳）`：像同時開太多分頁，資訊過載無法降速。
-- 實作優先順序：先降載（睡眠/刺激量）→再整理認知（記錄觸發點/分型）→風險升級。
+## 4) 通用訓練案例（去識別化）
+- 說明方式：先描述問題，再以生活化比喻拆解概念。
+- 訓練順序：確認任務範圍 → 結構化回答 → 檢查證據與安全邊界。
+- 保留流程與評估方法，不包含真實使用者背景。
 
 ## 5) 文件輔助關係樹（成長版）
 ```mermaid
@@ -37,7 +37,7 @@ A --> A1[SINGLE_ENTRY_GATEWAY_POLICY_2026-05-25]
 A --> A2[NOTEBOOKLM_ARCH_PORT_BRANCH_REPORT_2026-05-25]
 B --> B1[AGENT_OPERATION_POLICY]
 B --> B2[training overlay + base policy]
-C --> C1[bipolar/rumination/racing thoughts 前端訓練]
+C --> C1[通用前端訓練案例]
 D --> D1[E_POLICY_PENALTY -10]
 E --> E1[TRAINING_FUSION_SCORE_ANALYSIS]
 ```

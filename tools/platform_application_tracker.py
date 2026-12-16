@@ -210,8 +210,8 @@ I am available for 10-20 hours per week and committed to providing high-quality 
 Thank you for your consideration.
 
 Best regards,
-Pin-Yu Chen
-m2244668822@gmail.com
+Example Candidate
+candidate@example.com
 Taiwan"""
 
         return template
@@ -244,8 +244,8 @@ if __name__ == "__main__":
         try:
             app = tracker.submit_application(
                 platform_id=platform_id,
-                email="m2244668822@gmail.com",
-                notes="Submitted with updated resume emphasizing mental health background",
+                email="candidate@example.com",
+                notes="Synthetic example record; not a real application",
             )
             print(f"\n✅ {app['platform_name']} 申請已記錄")
             print(f"   申請日期: {app['application_date'][:10]}")
