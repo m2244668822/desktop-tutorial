@@ -108,6 +108,55 @@ assert.equal(
   routeInboxTask(agenticAuto, {
     executor_readiness: {
       codex: { installed: true, authenticated: false, headless_ready: false },
+      antigravity: { installed: true, authenticated: true, headless_ready: true },
+      cursor: { installed: true, authenticated: true, headless_ready: true },
+    },
+  }).selected_executor,
+  "antigravity"
+);
+assert.equal(
+  routeInboxTask(
+    agenticAuto.replace("executor      auto", "executor      antigravity"),
+    {
+      executor_readiness: {
+        antigravity: { installed: true, authenticated: true, headless_ready: true },
+      },
+    }
+  ).selected_executor,
+  "antigravity"
+);
+assert.equal(
+  routeInboxTask(
+    agenticAuto.replace("executor      auto", "executor      antigravity"),
+    {
+      executor_readiness: {
+        antigravity: { installed: true, authenticated: false, headless_ready: false },
+      },
+    }
+  ).reason,
+  "antigravity_not_headless_ready"
+);
+const agyCapacityDecision = routeInboxTask(
+  agenticAuto,
+  {
+    executor_readiness: {
+      codex: { installed: true, authenticated: true, headless_ready: true },
+      antigravity: { installed: true, authenticated: true, headless_ready: true },
+    },
+  },
+  {
+    WHITE_STUDIO_EXECUTOR_ORDER: "codex,antigravity",
+    WHITE_STUDIO_CODEX_BUSY: "1",
+    WHITE_STUDIO_ANTIGRAVITY_CAPACITY: "100",
+    WHITE_STUDIO_ANTIGRAVITY_LOAD: "20",
+  }
+);
+assert.equal(agyCapacityDecision.selected_executor, "antigravity");
+assert.equal(agyCapacityDecision.reason, "capacity_selected_antigravity");
+assert.equal(
+  routeInboxTask(agenticAuto, {
+    executor_readiness: {
+      codex: { installed: true, authenticated: false, headless_ready: false },
       cursor: { installed: true, authenticated: true, headless_ready: true },
     },
   }).selected_executor,

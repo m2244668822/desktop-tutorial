@@ -54,6 +54,10 @@ function runTool(command, args, options = {}) {
       fs.existsSync(process.env.WHITE_STUDIO_CODEX_BIN)) {
     return run(process.env.WHITE_STUDIO_CODEX_BIN, args, options);
   }
+  if (command === "agy" && process.env.WHITE_STUDIO_ANTIGRAVITY_BIN &&
+      fs.existsSync(process.env.WHITE_STUDIO_ANTIGRAVITY_BIN)) {
+    return run(process.env.WHITE_STUDIO_ANTIGRAVITY_BIN, args, options);
+  }
   const located = run("where.exe", [command], {
     cwd: options.cwd || vaultRoot,
     timeout: 2500,
@@ -211,8 +215,8 @@ function buildIdentity(selected, capabilities, now) {
   return {
     executor_id: selected,
     executor_type: "external",
-    executor_provider: selected === "codex" ? "openai" : "cursor",
-    executor_product: selected === "codex" ? "codex-cli" : "cursor-agent-cli",
+    executor_provider: selected === "codex" ? "openai" : selected === "antigravity" ? "google" : "cursor",
+    executor_product: selected === "codex" ? "codex-cli" : selected === "antigravity" ? "antigravity-cli" : "cursor-agent-cli",
     executor_mode: "github-actions-headless",
     executor_version: String(readiness.version || "unknown"),
     executor_capabilities: [
@@ -566,6 +570,24 @@ if (selected === "codex") {
           .map(key => [key, process.env[key]]))
         : process.env,
     }
+  );
+} else if (selected === "antigravity") {
+  agentRun = runTool(
+    "agy",
+    [
+      "-p",
+      "--output-format",
+      "json",
+      "--mode",
+      analysisOnly ? "plan" : "accept-edits",
+      "--sandbox",
+      "--print-timeout",
+      `${maxAgentSeconds}s`,
+      "--add-dir",
+      agentProjectRoot,
+      prompt,
+    ],
+    { cwd: agentProjectRoot, timeout: maxAgentSeconds * 1000, env: process.env }
   );
 } else if (selected === "cursor") {
   agentRun = runTool(

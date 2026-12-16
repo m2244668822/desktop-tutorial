@@ -61,8 +61,9 @@ if (capabilities.platform !== "win32") result.blockers.push("not_windows");
 if (!capabilities.commands.node) result.blockers.push("node_unavailable");
 if (!capabilities.executors.workspace_mcp) result.blockers.push("workspace_mcp_unavailable");
 if (
-  !capabilities.executor_readiness.codex.headless_ready &&
-  !capabilities.executor_readiness.cursor.headless_ready
+  !capabilities.executor_readiness.codex?.headless_ready &&
+  !capabilities.executor_readiness.antigravity?.headless_ready &&
+  !capabilities.executor_readiness.cursor?.headless_ready
 ) {
   result.blockers.push("no_headless_agentic_executor_ready");
 }

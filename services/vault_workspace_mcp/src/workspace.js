@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -225,7 +226,7 @@ export class VaultWorkspace {
 
   runtimeCapabilities() {
     const locator = process.platform === "win32" ? "where.exe" : "which";
-    const commands = ["git", "node", "python", "py", "code", "cursor", "agent", "codex"];
+    const commands = ["git", "node", "python", "py", "code", "cursor", "agent", "codex", "agy"];
     const locations = {};
     const available = {};
 
@@ -233,6 +234,12 @@ export class VaultWorkspace {
       if (command === "codex" && process.platform === "win32" &&
           process.env.WHITE_STUDIO_CODEX_BIN && fs.existsSync(process.env.WHITE_STUDIO_CODEX_BIN)) {
         locations[command] = process.env.WHITE_STUDIO_CODEX_BIN;
+        available[command] = true;
+        continue;
+      }
+      if (command === "agy" && process.platform === "win32" &&
+          process.env.WHITE_STUDIO_ANTIGRAVITY_BIN && fs.existsSync(process.env.WHITE_STUDIO_ANTIGRAVITY_BIN)) {
+        locations[command] = process.env.WHITE_STUDIO_ANTIGRAVITY_BIN;
         available[command] = true;
         continue;
       }
@@ -263,7 +270,7 @@ export class VaultWorkspace {
         ? ["/d", "/s", "/c", command, ...args]
         : args;
       const result = spawnSync(executable, executableArgs, {
-        cwd: this.root,
+        cwd: os.tmpdir(),
         encoding: "utf8",
         timeout,
         shell: false,
@@ -284,6 +291,8 @@ export class VaultWorkspace {
 
     const codexVersion = probe("codex", ["--version"], 3000);
     const codexAuth = probe("codex", ["login", "status"], 12000);
+    const agyVersion = probe("agy", ["--version"], 3000);
+    const agyAuth = probe("agy", ["login", "--status"], 5000);
     const cursorVersion = probe("agent", ["--version"], 3000);
     const cursorAuth = probe("agent", ["status"], 5000);
     const vscodeVersion = probe("code", ["--version"], 3000);
@@ -300,6 +309,7 @@ export class VaultWorkspace {
         cursor_editor_cli: Boolean(available.cursor),
         cursor_agent_cli: Boolean(available.agent),
         codex_cli: Boolean(available.codex),
+        antigravity_cli: Boolean(available.agy),
       },
       executor_readiness: {
         codex: {
@@ -308,6 +318,13 @@ export class VaultWorkspace {
           path: codexVersion.path,
           authenticated: codexAuth.ok,
           headless_ready: codexVersion.installed && codexAuth.ok,
+        },
+        antigravity: {
+          installed: agyVersion.installed,
+          version: agyVersion.output,
+          path: agyVersion.path,
+          authenticated: agyAuth.ok,
+          headless_ready: agyVersion.installed && agyAuth.ok,
         },
         cursor: {
           installed: cursorVersion.installed,
@@ -333,6 +350,7 @@ export class VaultWorkspace {
       executors: payload.executors,
       readiness: {
         codex: payload.executor_readiness.codex.headless_ready,
+        antigravity: payload.executor_readiness.antigravity.headless_ready,
         cursor: payload.executor_readiness.cursor.headless_ready,
         vscode: payload.executor_readiness.vscode.installed,
       },

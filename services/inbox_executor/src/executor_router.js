@@ -1,6 +1,6 @@
 import { classifyMechanicalActions, currentTaskEnvelope } from "./inbox.js";
 
-const EXECUTORS = new Set(["auto", "mechanical", "inbox-daemon", "codex", "cursor", "vscode", "training"]);
+const EXECUTORS = new Set(["auto", "mechanical", "inbox-daemon", "codex", "antigravity", "cursor", "vscode", "training"]);
 const ROUTES = new Set(["mechanical", "agentic", "training"]);
 const TRAINING_PROFILES = new Set(["moe-taxonomy-305-v1"]);
 
@@ -54,7 +54,7 @@ function executorLoadHint(env, name) {
 }
 
 function hasCapacityHints(env) {
-  return ["CODEX", "CURSOR"].some((name) =>
+  return ["CODEX", "ANTIGRAVITY", "CURSOR"].some((name) =>
     ["CAPACITY", "LOAD", "BUSY"].some((field) =>
       Object.prototype.hasOwnProperty.call(env, `WHITE_STUDIO_${name}_${field}`)
     )
@@ -229,7 +229,7 @@ export function routeInboxTask(text, capabilities = {}, env = process.env) {
 
   const canUse = (name) => readiness(capabilities, name).headless_ready;
 
-  if (requested === "codex" || requested === "cursor") {
+  if (requested === "codex" || requested === "antigravity" || requested === "cursor") {
     if (!canUse(requested)) {
       return {
         ok: false,
@@ -254,10 +254,10 @@ export function routeInboxTask(text, capabilities = {}, env = process.env) {
     };
   }
 
-  const order = String(env.WHITE_STUDIO_EXECUTOR_ORDER || "codex,cursor")
+  const order = String(env.WHITE_STUDIO_EXECUTOR_ORDER || "codex,antigravity,cursor")
     .split(",")
     .map((item) => item.trim().toLowerCase())
-    .filter((item) => item === "codex" || item === "cursor");
+    .filter((item) => item === "codex" || item === "antigravity" || item === "cursor");
 
   const uniqueOrder = [...new Set(order)];
 
