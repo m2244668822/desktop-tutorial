@@ -335,7 +335,7 @@ const controlWs = new VaultWorkspace({
 });
 const capabilities = controlWs.runtimeCapabilities();
 const decision = routeInboxTask(initial.text, capabilities, process.env);
-if (!decision.ok || decision.route !== "agentic") {
+if (decision.route !== "agentic") {
   process.stderr.write(`agentic-executor: route rejected ${JSON.stringify(decision)}\n`);
   process.exit(4);
 }
@@ -373,6 +373,10 @@ if (strictAuth) {
     process.exit(4);
   }
   process.stdout.write(`RTS01_STRICT_AUTH_GATE_PASS task_id=${taskId} run_id=${runId} trace_id=${traceId}\n`);
+}
+if (!decision.ok) {
+  process.stderr.write(`agentic-executor: route rejected ${JSON.stringify(decision)}\n`);
+  process.exit(4);
 }
 const selected = decision.selected_executor;
 const identity = buildIdentity(selected, capabilities, new Date());
