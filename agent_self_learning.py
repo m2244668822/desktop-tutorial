@@ -9,7 +9,7 @@ This shim preserves the old module path and command behavior.
 
 from __future__ import annotations
 
-import traceback
+import sys
 
 
 def main() -> int:
@@ -20,10 +20,11 @@ def main() -> int:
         learner.advanced_analyze()
         return 0
     except Exception as exc:  # pragma: no cover - defensive compatibility path
-        print(f"[WARN] 自主學習升級模組執行失敗: {type(exc).__name__}: {exc}")
-        traceback.print_exc()
-        # Keep compatibility path non-fatal for launcher/import checks.
-        return 0
+        print(
+            f"[ERROR] 自主學習升級模組執行失敗: {type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+        return 1
 
 
 if __name__ == "__main__":

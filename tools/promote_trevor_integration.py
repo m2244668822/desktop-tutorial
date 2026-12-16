@@ -18,7 +18,12 @@ from core.integration_promotion import TrevorIntegrationPromoter
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description='Promote clean Trevor integration through required CI and auto-merge'
+        description='Run local validation; optionally publish a PR for human review'
+    )
+    parser.add_argument(
+        '--publish',
+        action='store_true',
+        help='push the clean integration branch and create or reuse a PR without merging',
     )
     parser.add_argument('--title', default='Trevor integration')
     parser.add_argument(
@@ -30,7 +35,7 @@ def main() -> int:
         result = TrevorIntegrationPromoter(
             ROOT,
             resolve_data_root(ROOT),
-        ).promote(title=args.title, body=args.body)
+        ).promote(title=args.title, body=args.body, publish=args.publish)
     except (RuntimeError, subprocess.CalledProcessError) as exc:
         print(json.dumps({'ok': False, 'error': str(exc)}), file=sys.stderr)
         return 1
