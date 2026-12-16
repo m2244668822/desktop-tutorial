@@ -9,6 +9,24 @@ import {
   riskForTool,
 } from "./permission.js";
 
+export function pickWindowsExecutable(whereOutput) {
+  const candidates = String(whereOutput || "")
+    .split(/\r?\n/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (candidates.length === 0) return "";
+  const rank = (filePath) => {
+    const ext = path.extname(filePath).toLowerCase();
+    if (ext === ".exe" || ext === ".com") return 0;
+    if (ext === ".cmd" || ext === ".bat") return 1;
+    if (ext === ".ps1") return 2;
+    return ext ? 3 : 4;
+  };
+  return candidates
+    .map((filePath, index) => ({ filePath, index, score: rank(filePath) }))
+    .sort((a, b) => (a.score - b.score) || (a.index - b.index))[0].filePath;
+}
+
 function sha256(text) {
   return crypto.createHash("sha256").update(text, "utf8").digest("hex");
 }
@@ -242,10 +260,9 @@ export class VaultWorkspace {
         timeout: 2500,
         shell: false,
       });
-      const located = String(result.stdout || "")
-        .split(/\r?\n/)
-        .map((item) => item.trim())
-        .find(Boolean) || "";
+      const located = process.platform === "win32"
+        ? pickWindowsExecutable(result.stdout)
+        : (String(result.stdout || "").split(/\r?\n/).map((item) => item.trim()).find(Boolean) || "");
       locations[command] = result.status === 0 ? located : "";
       available[command] = Boolean(locations[command]);
     }
@@ -256,12 +273,16 @@ export class VaultWorkspace {
         return { installed: false, ok: false, output: "", path: "" };
       }
 
-      const isBatchShim =
-        process.platform === "win32" && /\.(?:cmd|bat)$/i.test(located);
-      const executable = isBatchShim ? (process.env.ComSpec || "cmd.exe") : located;
-      const executableArgs = isBatchShim
-        ? ["/d", "/s", "/c", command, ...args]
-        : args;
+      const ext = process.platform === "win32" ? path.extname(located).toLowerCase() : "";
+      let executable = located;
+      let executableArgs = args;
+      if (ext === ".cmd" || ext === ".bat") {
+        executable = process.env.ComSpec || "cmd.exe";
+        executableArgs = ["/d", "/s", "/c", located, ...args];
+      } else if (ext === ".ps1") {
+        executable = "powershell.exe";
+        executableArgs = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", located, ...args];
+      }
       const result = spawnSync(executable, executableArgs, {
         cwd: this.root,
         encoding: "utf8",
@@ -274,9 +295,10 @@ export class VaultWorkspace {
         .split(/\r?\n/)
         .slice(0, 3)
         .join(" ");
+      const ok = result.status === 0 && !result.error;
       return {
-        installed: true,
-        ok: result.status === 0 && !result.error,
+        installed: ok,
+        ok,
         output: output.slice(0, 300),
         path: located,
       };
