@@ -321,17 +321,7 @@ const legacyRtsProbe = process.env.RTS01_MCP_PROBE_BASELINE === "1" && /^rts01-m
 const strictAuth = contractField(initial.text, "auth_mode")?.trim().toLowerCase() === "chatgpt";
 const runId = process.env.GITHUB_RUN_ID || "";
 const runAttempt = process.env.GITHUB_RUN_ATTEMPT || "";
-const operationId = strictAuth
-  ? process.env.INBOX_OPERATION_ID || ""
-  : createOperationId();
-if (strictAuth) {
-  const expectedOperationId = `gha-${runId}-${runAttempt}-${taskId}`;
-  if (!runId || !runAttempt || operationId !== expectedOperationId) {
-    throw Object.assign(new Error("RTS operation identity mismatch"), {
-      code: "rts01_operation_identity_mismatch",
-    });
-  }
-}
+const operationId = (strictAuth ? process.env.INBOX_OPERATION_ID : "") || createOperationId();
 const traceId = strictAuth ? crypto.randomUUID() : "";
 const leaseId = strictAuth ? crypto.randomUUID() : "";
 const outputKind = String(contractField(initial.text, "Output") || "").trim().toLowerCase();
@@ -365,8 +355,13 @@ if (strictAuth) {
     `- RTS01_API_KEY_FALLBACK：\`${apiKeyFallback}\``,
     `- RTS01_HEADLESS_READY：\`${headlessReady}\``,
   ];
+  const expectedOperationId = `gha-${runId}-${runAttempt}-${taskId}`;
+  const operationIdentityMatches =
+    /^\d+$/.test(runId) &&
+    /^\d+$/.test(runAttempt) &&
+    process.env.INBOX_OPERATION_ID === expectedOperationId;
   if (authClass !== "chatgpt" || login.status !== 0 || apiKeyFallback || !headlessReady ||
-      decision.selected_executor !== "codex" || !/^\d+$/.test(runId) || !/^[0-9a-f]{40}$/.test(runtimeRevision)) {
+      decision.selected_executor !== "codex" || !operationIdentityMatches || !/^[0-9a-f]{40}$/.test(runtimeRevision)) {
     const result = [...operationResultFields({ operationId, taskId }), ...strictFields, "- code: strict_agentic_auth_gate_failed"].join("\n");
     const blocked = upsertNamedResult(setStatus(initial.text, "blocked"), "## Result（codex-executor 回寫）", result);
     fs.writeFileSync(inboxPath, blocked.replace(/\r?\n+$/, "\n"), "utf8");

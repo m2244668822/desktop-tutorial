@@ -94,3 +94,31 @@ test("root validation uses the final agent item and is independent from blocked 
   assert.deepEqual(classifyRtsReport('{"status":"done","workspace_root":"C:/different"}', root, path.win32),
     { status: "done", root: "mismatch" });
 });
+
+test("diagnostics classify quota, auth, unclassified turn failures, and missing-final stderr", () => {
+  const quotaOut = JSON.stringify({ type: "turn.failed", error: { message: "You've hit your usage limit" } });
+  const quotaEvidence = inspectRtsAgentEvents(quotaOut, "");
+  assert.deepEqual(quotaEvidence.errors, ["quota_or_rate_limit"]);
+  assert.deepEqual(quotaEvidence.event_types, ["turn.failed"]);
+  assert.equal(quotaEvidence.stderr_non_empty, false);
+
+  const authEvidence = inspectRtsAgentEvents("", "HTTP 401 Unauthorized");
+  assert.deepEqual(authEvidence.errors, ["auth_required"]);
+  assert.equal(authEvidence.stderr_non_empty, true);
+
+  const opaqueTurnFail = JSON.stringify({ type: "turn.failed", error: { message: "stream aborted unexpectedly" } });
+  const opaqueTurnEvidence = inspectRtsAgentEvents(opaqueTurnFail, "");
+  assert.deepEqual(opaqueTurnEvidence.errors, ["other_error"]);
+
+  const opaqueStderrMissingFinal = inspectRtsAgentEvents("", "unexpected transport termination");
+  assert.deepEqual(opaqueStderrMissingFinal.errors, ["unclassified_stderr"]);
+  assert.equal(opaqueStderrMissingFinal.stderr_non_empty, true);
+
+  const benignStderrWithFinal = JSON.stringify({
+    type: "item.completed",
+    item: { type: "agent_message", text: '{"status":"done","workspace_root":"C:/runner/fixture"}' },
+  });
+  const okWithWarning = inspectRtsAgentEvents(benignStderrWithFinal, "note: telemetry skipped");
+  assert.deepEqual(okWithWarning.errors, []);
+  assert.equal(okWithWarning.stderr_non_empty, true);
+});
