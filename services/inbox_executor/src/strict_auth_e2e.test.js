@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { classifyRtsReport, inspectRtsAgentEvents } from "./rts_agent_evidence.js";
+import { classifyRtsReport, hasRtsExecutionEvidence, inspectRtsAgentEvents } from "./rts_agent_evidence.js";
 
 test("strict acceptance blocks an unverifiable run before writing a Claim", () => {
   const fixture = mkdtempSync(path.join(os.tmpdir(), "rts01-auth-test-"));
@@ -38,7 +38,7 @@ test("strict MCP records the fixture path and only permits the bounded test", ()
   const fixture = mkdtempSync(path.join(os.tmpdir(), "rts01-mcp-test-"));
   try {
     const root = path.join(fixture, "fixture");
-    const evidence = path.join(fixture, "evidence.jsonl");
+    const evidence = path.join(root, "audit", "evidence.jsonl");
     mkdirSync(path.join(root, "tests"), { recursive: true });
     writeFileSync(path.join(root, "tests", "fixture.test.js"), "if (process.env.CI !== '1') process.exit(1);\n");
     const calls = [
@@ -54,7 +54,7 @@ test("strict MCP records the fixture path and only permits the bounded test", ()
     const server = fileURLToPath(new URL("../../vault_workspace_mcp/src/server.js", import.meta.url));
     const result = spawnSync(process.execPath, [server], {
       env: { ...process.env, VAULT_WORKSPACE_ROOT: root, RTS01_MCP_EVIDENCE: evidence,
-        MCP_AUDIT_DIR: path.join(fixture, "audit"), MCP_TRASH_DIR: path.join(fixture, "trash"), MCP_FRAMING: "newline" },
+        MCP_AUDIT_DIR: path.join(root, "audit"), MCP_TRASH_DIR: path.join(root, "trash"), MCP_FRAMING: "newline" },
       input, encoding: "utf8", timeout: 45000,
     });
     assert.equal(result.status, 0, result.stderr);
@@ -99,11 +99,15 @@ test("diagnostics classify quota, auth, unclassified turn failures, and missing-
   const quotaOut = JSON.stringify({ type: "turn.failed", error: { message: "You've hit your usage limit" } });
   const quotaEvidence = inspectRtsAgentEvents(quotaOut, "");
   assert.deepEqual(quotaEvidence.errors, ["quota_or_rate_limit"]);
+  assert.deepEqual(quotaEvidence.error_sources, ["codex_event"]);
+  assert.equal(quotaEvidence.stderr_class, "none");
   assert.deepEqual(quotaEvidence.event_types, ["turn.failed"]);
   assert.equal(quotaEvidence.stderr_non_empty, false);
 
   const authEvidence = inspectRtsAgentEvents("", "HTTP 401 Unauthorized");
   assert.deepEqual(authEvidence.errors, ["auth_required"]);
+  assert.deepEqual(authEvidence.error_sources, ["stderr"]);
+  assert.equal(authEvidence.stderr_class, "auth_required");
   assert.equal(authEvidence.stderr_non_empty, true);
 
   const opaqueTurnFail = JSON.stringify({ type: "turn.failed", error: { message: "stream aborted unexpectedly" } });
@@ -121,4 +125,16 @@ test("diagnostics classify quota, auth, unclassified turn failures, and missing-
   const okWithWarning = inspectRtsAgentEvents(benignStderrWithFinal, "note: telemetry skipped");
   assert.deepEqual(okWithWarning.errors, []);
   assert.equal(okWithWarning.stderr_non_empty, true);
+  const ambiguousWarning = inspectRtsAgentEvents(benignStderrWithFinal, "warning: error counter unavailable");
+  assert.deepEqual(ambiguousWarning.errors, ["other_error"]);
+  assert.deepEqual(ambiguousWarning.error_sources, ["stderr"]);
+  assert.equal(ambiguousWarning.stderr_class, "other_error");
+  const methods = ["initialize", "runtime.run_test"];
+  const observed = new Set(methods);
+  const report = { status: "done", root: "match" };
+  assert.equal(hasRtsExecutionEvidence({ errors: [] }, report, observed, methods), true);
+  assert.equal(hasRtsExecutionEvidence(ambiguousWarning, report, observed, methods), false);
+  assert.equal(hasRtsExecutionEvidence(quotaEvidence, report, observed, methods), false);
+  assert.equal(hasRtsExecutionEvidence({ errors: [] }, report, new Set(), methods), false);
+  assert.equal(hasRtsExecutionEvidence({ errors: [] }, { ...report, root: "mismatch" }, observed, methods), false);
 });

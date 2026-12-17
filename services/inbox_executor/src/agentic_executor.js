@@ -23,7 +23,7 @@ import { contractField, routeInboxTask } from "./executor_router.js";
 import { normalizeProjectReference } from "./project_reference.js";
 import { buildTerminalResult, createOperationId, operationResultFields } from "./operation.js";
 import { createRtsFixtureWorktree } from "./rts_fixture_worktree.js";
-import { classifyRtsReport, fixtureServer, fixtureTools, inspectRtsAgentEvents } from "./rts_agent_evidence.js";
+import { classifyRtsReport, fixtureServer, fixtureTools, hasRtsExecutionEvidence, inspectRtsAgentEvents } from "./rts_agent_evidence.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const vaultRoot = path.resolve(
@@ -488,7 +488,12 @@ const agentProjectRoot = projectRelInRepo
 const evidenceDir = strictAuth
   ? fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), "rts01-"))
   : "";
-const mcpEvidencePath = path.join(evidenceDir, "mcp.jsonl");
+// Keep MCP state inside the assigned checkout. Copy evidence out only after
+// the child exits, before checking or staging the checkout.
+const mcpStateDir = strictAuth
+  ? fs.mkdtempSync(path.join(agentProjectRoot, ".mcp-session-"))
+  : "";
+const mcpEvidencePath = path.join(mcpStateDir, "audit", "mcp.jsonl");
 const schemaPath = path.join(evidenceDir, "final.schema.json");
 if (strictAuth) {
   fs.writeFileSync(schemaPath, JSON.stringify({
@@ -514,8 +519,8 @@ const mcpOverrides = strictAuth ? [
   mcpConfig + ".env={ " + Object.entries({
     RTS01_MCP_EVIDENCE: mcpEvidencePath,
     VAULT_WORKSPACE_ROOT: agentProjectRoot,
-    MCP_AUDIT_DIR: path.join(evidenceDir, "audit"),
-    MCP_TRASH_DIR: path.join(evidenceDir, "trash"),
+    MCP_AUDIT_DIR: path.join(mcpStateDir, "audit"),
+    MCP_TRASH_DIR: path.join(mcpStateDir, "trash"),
     MCP_AUTO_APPROVE: "0",
   }).map(([key, value]) => `${key} = ${JSON.stringify(value)}`).join(", ") + " }",
 ] : [];
@@ -633,13 +638,23 @@ const testsOk = analysisOnly
 const observedMcp = strictAuth && fs.existsSync(mcpEvidencePath)
   ? fs.readFileSync(mcpEvidencePath, "utf8").trim().split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line))
   : [];
+if (strictAuth) {
+  if (fs.existsSync(mcpEvidencePath)) fs.copyFileSync(mcpEvidencePath, path.join(evidenceDir, "mcp.jsonl"));
+  const auditLog = path.join(mcpStateDir, "audit", "mcp-audit.jsonl");
+  if (fs.existsSync(auditLog)) fs.copyFileSync(auditLog, path.join(evidenceDir, "mcp-audit.jsonl"));
+  const stateReal = fs.realpathSync(mcpStateDir);
+  if (path.dirname(stateReal) !== fs.realpathSync(agentProjectRoot) || !path.basename(stateReal).startsWith(".mcp-session-")) {
+    throw Object.assign(new Error("mcp_state_identity_mismatch"), { code: "mcp_state_identity_mismatch" });
+  }
+  fs.rmSync(stateReal, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}
 const requiredMcp = ["initialize", "tools/list", "workspace.list", "runtime.capabilities", "workspace.read", "runtime.run_test"];
 const observedMethods = new Set(observedMcp.filter(row => row.root === agentProjectRoot && row.outcome === "ok").map(row => row.method));
 const { final, ...agentDiagnostics } = strictAuth ? inspectRtsAgentEvents(agentRun.stdout, agentRun.stderr) : {};
 const report = strictAuth ? classifyRtsReport(final, agentProjectRoot, path) : null;
 const reportOk = report?.root === "match";
-const strictEvidenceMissing = strictAuth && (!reportOk || report.status !== "done" ||
-  !requiredMcp.every(method => observedMethods.has(method)));
+const strictEvidenceMissing = strictAuth &&
+  !hasRtsExecutionEvidence(agentDiagnostics, report, observedMethods, requiredMcp);
 if (strictAuth) {
   const diagnostics = {
     ...agentDiagnostics,

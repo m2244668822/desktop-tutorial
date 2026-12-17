@@ -12,6 +12,7 @@ export function riskForTool(toolName) {
     case "workspace.search":
     case "workspace.read":
     case "workspace.propose_patch":
+    case "workspace.propose_operation":
     case "runtime.capabilities":
       return "L0";
     case "workspace.create":
@@ -60,7 +61,7 @@ export function assertApproval(level, approval) {
     err.code = "approval_incomplete";
     throw err;
   }
-  if (approval.expires_at && Date.parse(approval.expires_at) < Date.now()) {
+  if (approval.expires_at && (!Number.isFinite(Date.parse(approval.expires_at)) || Date.parse(approval.expires_at) <= Date.now())) {
     const err = new Error("approval_expired");
     err.code = "approval_expired";
     throw err;

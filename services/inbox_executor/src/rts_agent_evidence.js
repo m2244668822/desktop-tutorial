@@ -13,6 +13,13 @@ function classifyError(value) {
 export const fixtureTools = ["workspace_list", "runtime_capabilities", "workspace_read", "runtime_run_test"];
 export const fixtureServer = "rts01-fixture";
 
+// A successful tool call cannot override an unresolved executor diagnostic.
+export function hasRtsExecutionEvidence(diagnostics, report, observedMethods, requiredMethods) {
+  return Array.isArray(diagnostics?.errors) && diagnostics.errors.length === 0 &&
+    report?.root === "match" && report.status === "done" &&
+    requiredMethods.every(method => observedMethods.has(method));
+}
+
 /**
  * Summarize Codex JSONL events and stderr into sanitized diagnostics without
  * retaining raw prompts, outputs, or credentials.
@@ -22,6 +29,7 @@ export function inspectRtsAgentEvents(stdout, stderr) {
   const eventTypes = new Set();
   let final = "";
   const errors = new Set();
+  const errorSources = new Set();
   for (const line of String(stdout || "").split(/\r?\n/)) {
     let event;
     try { event = JSON.parse(line); } catch { continue; }
@@ -31,6 +39,7 @@ export function inspectRtsAgentEvents(stdout, stderr) {
     if (event.type === "error" || event.type === "turn.failed") {
       const classified = classifyError(event.message || event.error?.message);
       errors.add(classified === "none" ? "other_error" : classified);
+      errorSources.add("codex_event");
     }
     const item = event.item;
     if (!item) continue;
@@ -49,14 +58,18 @@ export function inspectRtsAgentEvents(stdout, stderr) {
   const stderrClass = classifyError(stderrText);
   if (stderrClass !== "none") {
     errors.add(stderrClass);
+    errorSources.add("stderr");
   } else if (stderrText && !final) {
     errors.add("unclassified_stderr");
+    errorSources.add("stderr");
   }
   errors.delete("none");
   return {
     final,
     calls,
     errors: [...errors],
+    error_sources: [...errorSources],
+    stderr_class: stderrClass,
     event_types: [...eventTypes],
     stderr_non_empty: Boolean(stderrText),
     final_hint: classifyError(final),

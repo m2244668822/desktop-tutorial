@@ -3,9 +3,10 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { checkedWorkspaceRoot, checkedWorkspacePath, readWorkspaceFile, patchWorkspaceFile, createWorkspaceFile, appendWorkspaceRecord, workspaceSourceIdentity } from "./path_containment.js";
 import {
-  assertAllowedPath,
   assertApproval,
+  needsApproval,
   riskForTool,
 } from "./permission.js";
 
@@ -25,6 +26,16 @@ export function pickWindowsExecutable(whereOutput) {
   return candidates
     .map((filePath, index) => ({ filePath, index, score: rank(filePath) }))
     .sort((a, b) => (a.score - b.score) || (a.index - b.index))[0].filePath;
+}
+
+// cmd.exe expands percent expressions even inside quotes. Reject such paths
+// instead of interpreting them as shell syntax. Probe arguments are fixed.
+export function windowsBatchProbeArgs(file, args) {
+  if (typeof file !== "string" || /[%"\r\n]/.test(file) ||
+      !args.every(arg => typeof arg === "string" && /^[a-zA-Z0-9_-]+$/.test(arg))) {
+    return null;
+  }
+  return ["/d", "/s", "/c", `""${file}" ${args.join(" ")}"`];
 }
 
 function sha256(text) {
@@ -56,22 +67,52 @@ export class VaultWorkspace {
     auditDir,
     trashDir,
     autoApprove = false,
+    isolateState = false,
   }) {
-    this.root = path.resolve(workspaceRoot);
-    this.auditDir = path.resolve(auditDir);
-    this.trashDir = path.resolve(trashDir);
+    this.root = checkedWorkspaceRoot(workspaceRoot);
+    this.isolateState = isolateState;
+    this.auditDir = isolateState ? checkedWorkspacePath(this.root, auditDir, { allowMissing: true }) : path.resolve(auditDir);
+    this.trashDir = isolateState ? checkedWorkspacePath(this.root, trashDir, { allowMissing: true }) : path.resolve(trashDir);
+    if (isolateState && [this.auditDir, this.trashDir].some(dir => path.relative(this.root, dir) === "")) {
+      throw Object.assign(new Error("state_root_overlap"), { code: "state_root_overlap" });
+    }
+    if (isolateState && [path.relative(this.auditDir, this.trashDir), path.relative(this.trashDir, this.auditDir)]
+      .some(rel => rel === "" || (rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel)))) {
+      throw Object.assign(new Error("state_directories_overlap"), { code: "state_directories_overlap" });
+    }
     this.autoApprove = autoApprove;
     this.sessionId = crypto.randomUUID();
+    this.patchProposals = new Map();
     fs.mkdirSync(this.auditDir, { recursive: true });
     fs.mkdirSync(this.trashDir, { recursive: true });
+    if (isolateState) {
+      checkedWorkspacePath(this.root, this.auditDir);
+      checkedWorkspacePath(this.root, this.trashDir);
+    }
   }
 
   resolve(relOrAbs) {
-    const target = path.isAbsolute(relOrAbs)
-      ? path.resolve(relOrAbs)
-      : path.resolve(this.root, relOrAbs);
-    assertAllowedPath(this.root, target);
+    const target = checkedWorkspacePath(this.root, relOrAbs, { allowMissing: true });
+    if (this.isolateState && path.relative(this.root, target).split(path.sep).some(part => /^\.mcp-session-/i.test(part))) {
+      throw Object.assign(new Error("workspace_state_access_denied"), { code: "workspace_state_access_denied" });
+    }
+    if (this.isolateState && [this.auditDir, this.trashDir].some(dir => {
+      const rel = path.relative(dir, target);
+      return rel === "" || (rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel));
+    })) {
+      throw Object.assign(new Error("workspace_state_access_denied"), { code: "workspace_state_access_denied" });
+    }
     return target;
+  }
+
+  assertMutableTarget(target) {
+    const contains = (parent, child) => {
+      const rel = path.relative(parent, child);
+      return rel === "" || (!path.isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + path.sep));
+    };
+    if (target === this.root || (this.isolateState && [this.auditDir, this.trashDir].some(dir => contains(target, dir)))) {
+      throw Object.assign(new Error("workspace_state_access_denied"), { code: "workspace_state_access_denied" });
+    }
   }
 
   rel(absPath) {
@@ -85,14 +126,21 @@ export class VaultWorkspace {
       ...event,
     };
     const line = JSON.stringify(row) + "\n";
-    fs.appendFileSync(path.join(this.auditDir, "mcp-audit.jsonl"), line, "utf8");
+    const auditFile = this.isolateState
+      ? checkedWorkspacePath(this.root, path.join(this.auditDir, "mcp-audit.jsonl"), { allowMissing: true })
+      : path.join(this.auditDir, "mcp-audit.jsonl");
+    if (this.isolateState) appendWorkspaceRecord(this.root, auditFile, line);
+    else fs.appendFileSync(auditFile, line, "utf8");
     return row;
   }
 
   async list({ dir = ".", maxEntries = 200 } = {}) {
     const target = this.resolve(dir);
     const entries = await fsp.readdir(target, { withFileTypes: true });
-    const out = entries.slice(0, maxEntries).map((e) => ({
+    const visible = entries.filter(e => {
+      try { this.resolve(path.join(target, e.name)); return true; } catch { return false; }
+    });
+    const out = visible.slice(0, maxEntries).map((e) => ({
       name: e.name,
       type: e.isDirectory() ? "dir" : "file",
       path: this.rel(path.join(target, e.name)),
@@ -102,45 +150,59 @@ export class VaultWorkspace {
   }
 
   async search({ query, dir = ".", maxHits = 50 } = {}) {
-    if (!query || typeof query !== "string") throw Object.assign(new Error("query_required"), { code: "query_required" });
+    if (typeof query !== "string" || !query || query.length > 512) {
+      throw Object.assign(new Error("query_invalid"), { code: "query_invalid" });
+    }
+    if (!Number.isSafeInteger(maxHits) || maxHits < 1 || maxHits > 200) {
+      throw Object.assign(new Error("search_limit_invalid"), { code: "search_limit_invalid" });
+    }
     const start = this.resolve(dir);
     const hits = [];
-    const walk = async (current) => {
-      if (hits.length >= maxHits) return;
+    const budget = { entries: 0, files: 0, bytes: 0, truncated: false };
+    const walk = async (current, depth) => {
+      if (depth > 32) { budget.truncated = true; return; }
       let entries;
-      try {
-        entries = await fsp.readdir(current, { withFileTypes: true });
-      } catch {
-        return;
-      }
-      for (const e of entries) {
-        if (hits.length >= maxHits) break;
-        if (e.name === ".git" || e.name === "node_modules" || e.name === "runtime") continue;
-        const full = path.join(current, e.name);
-        if (e.isDirectory()) {
-          await walk(full);
-          continue;
+      try { entries = await fsp.readdir(current, { withFileTypes: true }); }
+      catch { return; }
+      entries.sort((a, b) => a.name.localeCompare(b.name));
+      for (const entry of entries) {
+        if (hits.length >= maxHits || budget.entries >= 10000 || budget.files >= 2000 ||
+            budget.bytes >= 32 * 1024 * 1024) { budget.truncated = true; return; }
+        budget.entries++;
+        if ([".git", "node_modules", "runtime"].includes(entry.name)) continue;
+        let full;
+        try { full = this.resolve(path.join(current, entry.name)); } catch { continue; }
+        if (entry.isDirectory()) { await walk(full, depth + 1); continue; }
+        if (!entry.isFile() || !/\.(md|txt|json|js|cjs|mjs|ts|py|css|html)$/i.test(entry.name)) continue;
+        budget.files++;
+        let size;
+        try { size = (await fsp.stat(full)).size; } catch { continue; }
+        // Skip oversized files and stop before exceeding the total read budget.
+        if (size > 1024 * 1024 || size > 32 * 1024 * 1024 - budget.bytes) {
+          budget.truncated = true; continue;
         }
-        if (!/\.(md|txt|json|js|cjs|mjs|ts|py|css|html)$/i.test(e.name)) continue;
         let text;
         try {
-          text = await fsp.readFile(full, "utf8");
-        } catch {
+          text = await readWorkspaceFile(this.root, full, Math.min(1024 * 1024, 32 * 1024 * 1024 - budget.bytes));
+        } catch (error) {
+          if (error.code === "workspace_file_limit") budget.truncated = true;
           continue;
         }
-        if (text.includes(query)) {
-          hits.push({ path: this.rel(full), preview: text.slice(0, 120) });
-        }
+        // UTF-8 replacement characters can overcount malformed input. Charge
+        // conservatively so a file growing after stat cannot bypass the budget.
+        budget.bytes += Buffer.byteLength(text, "utf8");
+        if (text.includes(query)) hits.push({ path: this.rel(full), preview: text.slice(0, 120) });
       }
     };
-    await walk(start);
-    this.audit({ tool: "workspace.search", risk: "L0", query, hits: hits.length });
-    return { query, hits };
+    await walk(start, 0);
+    this.audit({ tool: "workspace.search", risk: "L0", query_sha256: sha256(query),
+      hits: hits.length, scanned_files: budget.files, scanned_bytes: budget.bytes, truncated: budget.truncated });
+    return { query, hits, truncated: budget.truncated };
   }
 
   async read({ path: rel }) {
     const target = this.resolve(rel);
-    const content = await fsp.readFile(target, "utf8");
+    const content = await readWorkspaceFile(this.root, target);
     const hash = sha256(content);
     this.audit({ tool: "workspace.read", risk: "L0", target: this.rel(target), hash });
     return { path: this.rel(target), content, hash };
@@ -158,6 +220,43 @@ export class VaultWorkspace {
     return draft.approval;
   }
 
+  assertBoundApproval(level, approval, diffHash) {
+    assertApproval(level, approval);
+    if (needsApproval(level) && approval?.diff_hash !== diffHash) {
+      throw Object.assign(new Error("diff_hash_mismatch"), { code: "diff_hash_mismatch" });
+    }
+  }
+
+  rememberProposal(proposal, binding) {
+    if (this.patchProposals.size >= 256) this.patchProposals.delete(this.patchProposals.keys().next().value);
+    this.patchProposals.set(proposal.action_id, { ...binding, expires_at: Date.now() + 600_000 });
+  }
+
+  consumeProposal(approval, binding) {
+    const proposal = this.patchProposals.get(approval?.action_id);
+    if (!proposal || Date.now() > proposal.expires_at ||
+        Object.entries(binding).some(([key, value]) => proposal[key] !== value)) {
+      throw Object.assign(new Error("operation_proposal_missing_or_stale"), { code: "operation_proposal_missing_or_stale" });
+    }
+    this.patchProposals.delete(approval.action_id);
+  }
+
+  async proposeOperation({ operation, from, to, path: rel }) {
+    if (!["move", "trash"].includes(operation)) throw Object.assign(new Error("operation_invalid"), { code: "operation_invalid" });
+    const src = this.resolve(operation === "move" ? from : rel);
+    this.assertMutableTarget(src);
+    const dst = operation === "move" ? this.resolve(to) : null;
+    if (dst) this.assertMutableTarget(dst);
+    const source = this.rel(src);
+    const destination = dst ? this.rel(dst) : null;
+    const source_identity = await workspaceSourceIdentity(this.root, src);
+    const diff_hash = sha256(JSON.stringify({ operation, source, destination, source_identity }));
+    const proposal = { action_id: crypto.randomUUID(), operation, source, destination, diff_hash };
+    this.rememberProposal(proposal, { ...proposal, source_identity });
+    this.audit({ tool: "workspace.propose_operation", risk: "L0", operation, source, destination, diff_hash });
+    return proposal;
+  }
+
   async create({ path: rel, content = "", approval }) {
     const level = riskForTool("workspace.create");
     const target = this.resolve(rel);
@@ -168,12 +267,9 @@ export class VaultWorkspace {
     const diff = unifiedDiff(this.rel(target), "", content);
     const diff_hash = sha256(diff);
     const approved = this._approvalOrAuto(level, { action_id, diff_hash, approval });
-    assertApproval(level, approved);
-    if (approved.diff_hash !== diff_hash) {
-      throw Object.assign(new Error("diff_hash_mismatch"), { code: "diff_hash_mismatch" });
-    }
+    this.assertBoundApproval(level, approved, diff_hash);
     await fsp.mkdir(path.dirname(target), { recursive: true });
-    await fsp.writeFile(target, content, "utf8");
+    await createWorkspaceFile(this.root, target, content);
     const hash = sha256(content);
     const row = this.audit({
       tool: "workspace.create",
@@ -182,7 +278,7 @@ export class VaultWorkspace {
       action_id,
       diff_hash,
       hash,
-      approval: approved.action_id,
+      approval: approved?.action_id ?? null,
     });
     return { path: this.rel(target), hash, action_id, diff_hash, audit: row };
   }
@@ -190,18 +286,25 @@ export class VaultWorkspace {
   async patch({ path: rel, content, approval }) {
     const level = riskForTool("workspace.patch");
     const target = this.resolve(rel);
-    const before = await fsp.readFile(target, "utf8");
+    const before = await readWorkspaceFile(this.root, target);
     const after = content;
-    const action_id = crypto.randomUUID();
+    let action_id = crypto.randomUUID();
     const diff = unifiedDiff(this.rel(target), before, after);
     const diff_hash = sha256(diff);
     const draft = { action_id, diff_hash, before_hash: sha256(before), diff, approval };
     const approved = this._approvalOrAuto(level, draft);
-    assertApproval(level, approved);
-    if (approved.diff_hash !== diff_hash) {
-      throw Object.assign(new Error("diff_hash_mismatch"), { code: "diff_hash_mismatch" });
+    this.assertBoundApproval(level, approved, diff_hash);
+    action_id = approved.action_id;
+    if (!this.autoApprove) {
+      const proposal = this.patchProposals.get(action_id);
+      if (!proposal || Date.now() > proposal.expires_at || proposal.path !== this.rel(target) || proposal.diff_hash !== diff_hash ||
+          proposal.before_hash !== draft.before_hash || proposal.after_hash !== sha256(after)) {
+        throw Object.assign(new Error("patch_proposal_missing_or_stale"), { code: "patch_proposal_missing_or_stale" });
+      }
+      // A proposal can be applied once in this server session.
+      this.patchProposals.delete(action_id);
     }
-    await fsp.writeFile(target, after, "utf8");
+    await patchWorkspaceFile(this.root, target, draft.before_hash, after, sha256);
     const hash = sha256(after);
     const row = this.audit({
       tool: "workspace.patch",
@@ -219,7 +322,7 @@ export class VaultWorkspace {
   /** Propose patch without writing — for approval flow. */
   async proposePatch({ path: rel, content }) {
     const target = this.resolve(rel);
-    const before = await fsp.readFile(target, "utf8");
+    const before = await readWorkspaceFile(this.root, target);
     const diff = unifiedDiff(this.rel(target), before, content);
     const proposal = {
       path: this.rel(target),
@@ -230,6 +333,11 @@ export class VaultWorkspace {
       action_id: crypto.randomUUID(),
       risk: riskForTool("workspace.patch"),
     };
+    // Bound memory even if a client repeatedly requests proposals.
+    this.rememberProposal(proposal, {
+      path: proposal.path, diff_hash: proposal.diff_hash,
+      before_hash: proposal.before_hash, after_hash: proposal.after_hash,
+    });
     this.audit({
       tool: "workspace.propose_patch",
       risk: "L0",
@@ -276,9 +384,12 @@ export class VaultWorkspace {
       const ext = process.platform === "win32" ? path.extname(located).toLowerCase() : "";
       let executable = located;
       let executableArgs = args;
+      let windowsVerbatimArguments = false;
       if (ext === ".cmd" || ext === ".bat") {
         executable = process.env.ComSpec || "cmd.exe";
-        executableArgs = ["/d", "/s", "/c", located, ...args];
+        executableArgs = windowsBatchProbeArgs(located, args);
+        if (!executableArgs) return { installed: false, ok: false, output: "", path: located };
+        windowsVerbatimArguments = true;
       } else if (ext === ".ps1") {
         executable = "powershell.exe";
         executableArgs = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", located, ...args];
@@ -288,6 +399,7 @@ export class VaultWorkspace {
         encoding: "utf8",
         timeout,
         shell: false,
+        windowsVerbatimArguments,
         env: process.env,
       });
       const output = String(result.stdout || result.stderr || "")
@@ -757,10 +869,16 @@ export class VaultWorkspace {
     const level = riskForTool("workspace.move");
     const src = this.resolve(from);
     const dst = this.resolve(to);
+    this.assertMutableTarget(src);
+    this.assertMutableTarget(dst);
+    if (fs.existsSync(dst)) throw Object.assign(new Error("destination_exists"), { code: "destination_exists" });
     const action_id = crypto.randomUUID();
-    const diff_hash = sha256(`${this.rel(src)}=>${this.rel(dst)}`);
+    const source = this.rel(src), destination = this.rel(dst);
+    const source_identity = await workspaceSourceIdentity(this.root, src);
+    const diff_hash = sha256(JSON.stringify({ operation: "move", source, destination, source_identity }));
     const approved = this._approvalOrAuto(level, { action_id, diff_hash, approval });
-    assertApproval(level, approved);
+    this.assertBoundApproval(level, approved, diff_hash);
+    if (!this.autoApprove) this.consumeProposal(approved, { operation: "move", source, destination, source_identity, diff_hash });
     await fsp.mkdir(path.dirname(dst), { recursive: true });
     await fsp.rename(src, dst);
     const row = this.audit({
@@ -768,31 +886,39 @@ export class VaultWorkspace {
       risk: level,
       from: this.rel(src),
       to: this.rel(dst),
-      action_id,
+      action_id: approved.action_id,
       diff_hash,
     });
-    return { from: this.rel(src), to: this.rel(dst), action_id, audit: row };
+    return { from: this.rel(src), to: this.rel(dst), action_id: approved.action_id, audit: row };
   }
 
   async trash({ path: rel, approval }) {
     const level = riskForTool("workspace.trash");
     const src = this.resolve(rel);
+    this.assertMutableTarget(src);
     const action_id = crypto.randomUUID();
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const dest = path.join(this.trashDir, `${stamp}__${path.basename(src)}`);
-    const diff_hash = sha256(`${this.rel(src)}=>trash:${dest}`);
+    const trashTarget = path.join(this.trashDir, `${stamp}__${path.basename(src)}`);
+    const dest = this.isolateState ? checkedWorkspacePath(this.root, trashTarget, { allowMissing: true }) : trashTarget;
+    if (fs.existsSync(dest)) throw Object.assign(new Error("destination_exists"), { code: "destination_exists" });
+    // Bind approval to the requested operation, independent of the timestamp
+    // used to allocate the actual trash filename.
+    const source = this.rel(src), destination = null;
+    const source_identity = await workspaceSourceIdentity(this.root, src);
+    const diff_hash = sha256(JSON.stringify({ operation: "trash", source, destination, source_identity }));
     const approved = this._approvalOrAuto(level, { action_id, diff_hash, approval });
-    assertApproval(level, approved);
+    this.assertBoundApproval(level, approved, diff_hash);
+    if (!this.autoApprove) this.consumeProposal(approved, { operation: "trash", source, destination, source_identity, diff_hash });
     await fsp.rename(src, dest);
     const row = this.audit({
       tool: "workspace.trash",
       risk: level,
       from: this.rel(src),
       trash_path: dest,
-      action_id,
+      action_id: approved.action_id,
       diff_hash,
     });
-    return { from: this.rel(src), trash_path: dest, action_id, audit: row };
+    return { from: this.rel(src), trash_path: dest, action_id: approved.action_id, audit: row };
   }
 
 }
@@ -841,6 +967,18 @@ export const TOOL_DEFS = [
         content: { type: "string" },
       },
       required: ["path", "content"],
+    },
+  },
+  {
+    name: "workspace.propose_operation",
+    description: "Propose a move or trash operation for one-time review.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        operation: { type: "string", enum: ["move", "trash"] },
+        from: { type: "string" }, to: { type: "string" }, path: { type: "string" },
+      },
+      required: ["operation"],
     },
   },
   {
@@ -939,6 +1077,8 @@ export async function dispatch(ws, name, args = {}) {
       return ws.read(args);
     case "workspace.propose_patch":
       return ws.proposePatch(args);
+    case "workspace.propose_operation":
+      return ws.proposeOperation(args);
     case "runtime.capabilities":
       return ws.runtimeCapabilities(args);
     case "runtime.run_test":

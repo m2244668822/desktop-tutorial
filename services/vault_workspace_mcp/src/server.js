@@ -8,14 +8,18 @@
 import readline from "node:readline";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 import { VaultWorkspace, TOOL_DEFS, dispatch } from "./workspace.js";
+import { checkedWorkspacePath } from "./path_containment.js";
 
 const HOST_TOOL_NAME_BY_INTERNAL = Object.freeze({
   "workspace.list": "workspace_list",
   "workspace.search": "workspace_search",
   "workspace.read": "workspace_read",
   "workspace.propose_patch": "workspace_propose_patch",
+  "workspace.propose_operation": "workspace_propose_operation",
   "runtime.capabilities": "runtime_capabilities",
   "runtime.run_test": "runtime_run_test",
   "trevor.web_search": "trevor_web_search",
@@ -70,32 +74,25 @@ function internalToolName(name) {
   return INTERNAL_TOOL_NAME_BY_HOST[name] || name;
 }
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-function defaultVaultRoot() {
-  // Resolve the runtime repo first, then infer the vault root for the
-  // supported layouts:
-  //   <vault>/runtime/desktop-tutorial/...
-  //   <vault>/apps/angel-runtime/...
-  // Direct checkout under <vault>/desktop-tutorial is also supported.
-  const repoRoot = path.resolve(__dirname, "..", "..", "..");
-  const parent = path.dirname(repoRoot);
-  const containerName = path.basename(parent).toLowerCase();
-  if (containerName === "runtime" || containerName === "apps") {
-    return path.dirname(parent);
-  }
-  return parent;
+// The host must explicitly bind this process to its authorized workspace.
+// Inferring a root from the server checkout can bind a different worktree.
+const workspaceRoot = process.env.VAULT_WORKSPACE_ROOT;
+if (!workspaceRoot || !path.isAbsolute(workspaceRoot)) {
+  throw new Error("vault_workspace_root_required_absolute");
 }
-
-const workspaceRoot = process.env.VAULT_WORKSPACE_ROOT || defaultVaultRoot();
 const auditDir =
   process.env.MCP_AUDIT_DIR ||
   path.join(workspaceRoot, "runtime", ".mcp-audit");
 const trashDir =
   process.env.MCP_TRASH_DIR ||
   path.join(workspaceRoot, "runtime", ".mcp-trash");
-const autoApprove = process.env.MCP_AUTO_APPROVE === "1";
-const rtsEvidence = process.env.RTS01_MCP_EVIDENCE;
+if (process.env.MCP_AUTO_APPROVE && process.env.MCP_AUTO_APPROVE !== "0") {
+  throw new Error("mcp_auto_approve_forbidden");
+}
+const autoApprove = false;
+const rtsEvidence = process.env.RTS01_MCP_EVIDENCE
+  ? checkedWorkspacePath(workspaceRoot, process.env.RTS01_MCP_EVIDENCE, { allowMissing: true })
+  : undefined;
 const rtsTools = new Set(["workspace.list", "workspace.read", "runtime.capabilities", "runtime.run_test"]);
 
 function recordRts(method, outcome = "ok") {
@@ -109,7 +106,51 @@ const ws = new VaultWorkspace({
   auditDir,
   trashDir,
   autoApprove,
+  isolateState: true,
 });
+
+// Host labels are declared by the launcher. They are not authentication.
+const declaredHost = process.env.MCP_HOST_ID || "unknown";
+const isDiagnosticHost = /^launcher-e2e-[0-9]+$/.test(declaredHost);
+const hostId = ["codex", "cursor", "vscode", "windsurf"].includes(declaredHost) || isDiagnosticHost
+  ? declaredHost : "unknown";
+
+function runtimeProvenance() {
+  const unknown = { commit: null, worktree: "unknown", account: null };
+  try {
+    unknown.account = os.userInfo().username || null;
+  } catch { /* Account identity is unavailable. */ }
+  try {
+    const root = fs.realpathSync(fileURLToPath(new URL("../../../", import.meta.url)));
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith("GIT_")));
+    env.GIT_OPTIONAL_LOCKS = "0";
+    const git = args => spawnSync("git", args, { cwd: root, env, encoding: "utf8", timeout: 5000, shell: false });
+    const top = git(["rev-parse", "--show-toplevel"]);
+    if (top.status !== 0 || fs.realpathSync(top.stdout.trim()) !== root) return unknown;
+    const head = git(["rev-parse", "--verify", "HEAD"]);
+    const status = git(["status", "--porcelain=v1", "--untracked-files=normal"]);
+    if (head.status !== 0 || !/^[0-9a-f]{40}$/.test(head.stdout.trim()) || status.status !== 0) return unknown;
+    return { commit: head.stdout.trim(), worktree: status.stdout.trim() ? "dirty" : "clean", account: unknown.account };
+  } catch {
+    return unknown;
+  }
+}
+
+const provenance = runtimeProvenance();
+
+function protocolAudit(method, outcome, tool) {
+  ws.audit({
+    kind: "mcp_protocol",
+    host_id: hostId,
+    host_identity_source: isDiagnosticHost ? "diagnostic_only" : hostId === "unknown" ? "unknown" : "launcher_declared",
+    workspace_root: ws.root,
+    process_id: process.pid,
+    runtime_provenance: provenance,
+    protocol_method: method,
+    outcome,
+    ...(tool ? { tool } : {}),
+  });
+}
 
 function send(msg) {
   const body = JSON.stringify(msg);
@@ -131,6 +172,7 @@ async function handle(msg) {
   const { id, method, params } = msg;
   if (method === "initialize") {
     recordRts(method);
+    protocolAudit(method, "success");
     return {
       jsonrpc: "2.0",
       id,
@@ -146,6 +188,7 @@ async function handle(msg) {
   }
   if (method === "tools/list") {
     recordRts(method);
+    protocolAudit(method, "success");
     return {
       jsonrpc: "2.0",
       id,
@@ -159,6 +202,7 @@ async function handle(msg) {
     const args = params?.arguments || {};
     try {
       recordRts(evidenceName, "attempt");
+      protocolAudit(method, "attempt", evidenceName);
       const denialReason = rtsEvidence ? rtsDenialReason(name, args) : null;
       if (denialReason) {
         throw Object.assign(new Error("Tool or arguments outside the RTS fixture profile"), {
@@ -170,6 +214,7 @@ async function handle(msg) {
         ? { runner: "node_test", target: "tests", timeoutSec: 60 }
         : args);
       recordRts(evidenceName, name !== "runtime.run_test" || (result.ok && result.exit_code === 0) ? "ok" : "test_failed");
+      protocolAudit(method, name !== "runtime.run_test" || (result.ok && result.exit_code === 0) ? "success" : "test_failed", evidenceName);
       return {
         jsonrpc: "2.0",
         id,
@@ -179,6 +224,7 @@ async function handle(msg) {
       };
     } catch (err) {
       recordRts(evidenceName, err.code === "rts01_tool_denied" ? `denied:${err.reason || "policy"}` : "dispatch_error");
+      try { protocolAudit(method, "failure", evidenceName); } catch { /* audit unavailable */ }
       return {
         jsonrpc: "2.0",
         id,
@@ -209,56 +255,88 @@ async function handle(msg) {
 }
 
 let buffer = Buffer.alloc(0);
-
-function tryParseContentLength() {
-  while (true) {
-    const headerEnd = buffer.indexOf("\r\n\r\n");
-    if (headerEnd === -1) return false;
-    const header = buffer.slice(0, headerEnd).toString("utf8");
-    const m = /Content-Length:\s*(\d+)/i.exec(header);
-    if (!m) {
-      // fallback: treat as newline JSON
-      return false;
-    }
-    const len = Number(m[1]);
-    const bodyStart = headerEnd + 4;
-    if (buffer.length < bodyStart + len) return true; // wait more
-    const body = buffer.slice(bodyStart, bodyStart + len).toString("utf8");
-    buffer = buffer.slice(bodyStart + len);
-    queueMicrotask(() => onMessage(body));
-  }
-}
+const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
+const MAX_HEADER_BYTES = 8192;
 
 async function onMessage(raw) {
   let msg;
   try {
     msg = JSON.parse(raw);
   } catch {
+    send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
     return;
   }
-  if (Array.isArray(msg)) {
-    for (const m of msg) {
-      const res = await handle(m);
-      if (res) send(res);
+  const validRequest = value => value !== null && typeof value === "object" && !Array.isArray(value) &&
+    value.jsonrpc === "2.0" && typeof value.method === "string" &&
+    (!Object.hasOwn(value, "id") || value.id === null || typeof value.id === "string" ||
+      (typeof value.id === "number" && Number.isFinite(value.id)));
+  const invalidRequest = () => ({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } });
+  // Notifications have no response. Never dispatch a tool call without an ID.
+  const respond = async value => {
+    if (!validRequest(value)) return invalidRequest();
+    if (!Object.hasOwn(value, "id")) return null;
+    try {
+      return await handle(value);
+    } catch {
+      return { jsonrpc: "2.0", id: value.id, error: { code: -32603, message: "Internal error" } };
     }
+  };
+  if (Array.isArray(msg)) {
+    if (!msg.length) {
+      send(invalidRequest());
+      return;
+    }
+    const responses = [];
+    for (const m of msg) {
+      const res = await respond(m);
+      if (res) responses.push(res);
+    }
+    if (responses.length) send(responses);
     return;
   }
-  const res = await handle(msg);
+  const res = await respond(msg);
   if (res) send(res);
+}
+
+function framingError() {
+  process.stderr.write("[vault-workspace-mcp] invalid_or_oversized_frame\n");
+  process.exitCode = 1;
+  process.stdin.destroy();
 }
 
 process.stdin.on("data", (chunk) => {
   buffer = Buffer.concat([buffer, chunk]);
-  if (buffer.includes("Content-Length:")) {
-    tryParseContentLength();
-    return;
-  }
-  // newline-delimited JSON
-  const text = buffer.toString("utf8");
-  const parts = text.split("\n");
-  buffer = Buffer.from(parts.pop() || "", "utf8");
-  for (const line of parts) {
-    if (line.trim()) queueMicrotask(() => onMessage(line));
+  while (buffer.length) {
+    // Detect framing only at the start. JSON strings may contain this header.
+    if (buffer[0] === 0x43 || buffer[0] === 0x63) {
+      const headerEnd = buffer.indexOf("\r\n\r\n");
+      if (headerEnd < 0) {
+        if (buffer.length > MAX_HEADER_BYTES) framingError();
+        return;
+      }
+      if (headerEnd > MAX_HEADER_BYTES) return framingError();
+      const header = buffer.subarray(0, headerEnd).toString("ascii");
+      const lengths = [...header.matchAll(/^Content-Length:\s*(\d+)\s*$/gim)];
+      if (lengths.length !== 1) return framingError();
+      const length = Number(lengths[0][1]);
+      if (!Number.isSafeInteger(length) || length < 1 || length > MAX_MESSAGE_BYTES) return framingError();
+      const start = headerEnd + 4;
+      if (buffer.length < start + length) return;
+      const body = buffer.subarray(start, start + length).toString("utf8");
+      buffer = buffer.subarray(start + length);
+      queueMicrotask(() => onMessage(body));
+    } else {
+      const newline = buffer.indexOf(0x0a);
+      if (newline < 0) {
+        if (buffer.length > MAX_MESSAGE_BYTES) framingError();
+        return;
+      }
+      if (newline > MAX_MESSAGE_BYTES) return framingError();
+      // Decode only a complete frame, preserving split UTF-8 sequences.
+      const line = buffer.subarray(0, newline).toString("utf8");
+      buffer = buffer.subarray(newline + 1);
+      if (line.trim()) queueMicrotask(() => onMessage(line));
+    }
   }
 });
 
