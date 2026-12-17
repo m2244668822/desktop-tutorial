@@ -67,21 +67,28 @@ else
   echo "[1/4] Skip case scan (python/check_case_collisions.py unavailable)" | tee -a "$LOG_FILE"
 fi
 
+RSYNC_PRIVACY_EXCLUDES=(
+  "--exclude=/config/agent_profiles/.local/"
+  "--exclude=config/agent_profiles/.local/"
+  "--exclude=.env"
+  "--exclude=.env.local"
+)
+
 echo | tee -a "$LOG_FILE"
 echo "[2/4] Sync files..." | tee -a "$LOG_FILE"
-time rsync -aH --delete --stats "$SOURCE_DIR/" "$DEST_DIR/" | tee -a "$LOG_FILE"
+time rsync -aH --delete --stats "${RSYNC_PRIVACY_EXCLUDES[@]}" "$SOURCE_DIR/" "$DEST_DIR/" | tee -a "$LOG_FILE"
 
 echo | tee -a "$LOG_FILE"
 echo "[3/4] Verify drift by dry-run..." | tee -a "$LOG_FILE"
 DRIFT_COUNT="$(
-  rsync -aH --delete --dry-run --itemize-changes "$SOURCE_DIR/" "$DEST_DIR/" \
+  rsync -aH --delete --dry-run --itemize-changes "${RSYNC_PRIVACY_EXCLUDES[@]}" "$SOURCE_DIR/" "$DEST_DIR/" \
     | wc -l \
     | tr -d ' '
 )"
 echo "Dry-run drift count: ${DRIFT_COUNT}" | tee -a "$LOG_FILE"
 if [[ "${DRIFT_COUNT}" != "0" ]]; then
   echo "Top drift items:" | tee -a "$LOG_FILE"
-  rsync -aH --delete --dry-run --itemize-changes "$SOURCE_DIR/" "$DEST_DIR/" \
+  rsync -aH --delete --dry-run --itemize-changes "${RSYNC_PRIVACY_EXCLUDES[@]}" "$SOURCE_DIR/" "$DEST_DIR/" \
     | sed -n '1,20p' \
     | tee -a "$LOG_FILE"
 fi

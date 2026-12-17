@@ -4,11 +4,30 @@ set -euo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
+resolve_python() {
+  for cand in "$REPO_ROOT/.venv/Scripts/python.exe" "$REPO_ROOT/.venv/bin/python" python3 python; do
+    if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sys" >/dev/null 2>&1; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+PY="$(resolve_python || true)"
+if [[ -z "$PY" ]]; then
+  echo "[pre-push] Python interpreter unavailable; blocking push (fail-closed)" >&2
+  exit 1
+fi
+
+echo "[pre-push] Privacy gate (pending push commit history)..."
+"$PY" tools/privacy_gate.py --pre-push
+
 echo "[pre-push] Agent Git Autopilot guard..."
 if [[ "${GIT_AUTOPILOT_STRICT_PUSH:-0}" == "1" ]]; then
-  python3 tools/agent_git_autopilot.py guard --strict --cwd "$REPO_ROOT"
+  "$PY" tools/agent_git_autopilot.py guard --strict --cwd "$REPO_ROOT"
 else
-  python3 tools/agent_git_autopilot.py guard --cwd "$REPO_ROOT"
+  "$PY" tools/agent_git_autopilot.py guard --cwd "$REPO_ROOT"
 fi
 
 echo "[pre-push] OK"

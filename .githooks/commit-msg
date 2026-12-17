@@ -10,7 +10,15 @@ fi
 MSG="$(head -n1 "$MSG_FILE" | tr -d '\r')"
 PATTERN='^(feat|fix|refactor|chore|docs|test)(\([a-z0-9._-]+\))?: .+'
 
-if ! echo "$MSG" | rg -q "$PATTERN"; then
+if command -v rg >/dev/null 2>&1; then
+  MATCH_OK=0
+  echo "$MSG" | rg -q "$PATTERN" && MATCH_OK=1 || true
+else
+  MATCH_OK=0
+  echo "$MSG" | grep -Eq "$PATTERN" && MATCH_OK=1 || true
+fi
+
+if [[ "$MATCH_OK" != "1" ]]; then
   echo "[commit-msg] invalid message format."
   echo "expected: <type>(optional-scope): summary"
   echo "example : feat(backend): add postgres-first health metadata"

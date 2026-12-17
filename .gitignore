@@ -137,3 +137,6 @@ archive/chat_sessions/
 archive/redundant_scripts/
 legacy/
 500/llama32-chat/legacy/
+
+# Private personalization generated locally
+/config/agent_profiles/.local/

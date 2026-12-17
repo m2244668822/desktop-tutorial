@@ -7,14 +7,15 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import os
+import subprocess
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-PROFILE_DIR = BASE_DIR / "config" / "agent_profiles"
-SYNCED_PROMPT_MD = PROFILE_DIR / "synced_chatgpt_custom_instructions.md"
-SYNCED_PROMPT_JSON = PROFILE_DIR / "synced_chatgpt_custom_instructions.json"
+PRIVATE_DIR = Path('config/agent_profiles/.local')
 DEFAULT_SOURCE_CANDIDATES = (
     "500/llama32-chat/openai_format_analysis.json",
     "500/llama32-chat/data/local_knowledge/complete_chatgpt_database.json",
@@ -86,11 +87,7 @@ def choose_source(workspace: Path, explicit_source: str | None) -> dict[str, str
         ranked.append((mtime, extracted))
 
     if not ranked:
-        searched = [str(path) for path in candidates]
-        raise FileNotFoundError(
-            "找不到可用的 ChatGPT custom instructions 來源。已搜尋：\n- "
-            + "\n- ".join(searched)
-        )
+        raise FileNotFoundError('No usable custom instructions source found')
 
     ranked.sort(key=lambda item: item[0], reverse=True)
     return ranked[0][1]
@@ -124,18 +121,52 @@ def render_markdown(payload: dict[str, str]) -> str:
     return "\n".join(lines)
 
 
-def write_outputs(payload: dict[str, str]) -> None:
-    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+def _restrict_private_dir_permissions(profile_dir: Path) -> None:
+    if os.name == "posix":
+        profile_dir.chmod(0o700)
+        return
+    if os.name == "nt":
+        user = os.environ.get("USERNAME", "").strip()
+        domain = os.environ.get("USERDOMAIN", "").strip()
+        principal = f"{domain}\\{user}" if domain and user else user
+        if not principal:
+            return
+        subprocess.run(
+            ["icacls", str(profile_dir), "/inheritance:r", "/grant:r", f"{principal}:(OI)(CI)F"],
+            check=False,
+            capture_output=True,
+        )
+
+
+def write_outputs(payload: dict[str, str], workspace: Path = BASE_DIR) -> None:
+    profile_dir = workspace / PRIVATE_DIR
+    for parent in (profile_dir, *profile_dir.parents):
+        if parent.is_symlink():
+            raise RuntimeError('Unsafe private output path')
+    tracked = subprocess.run(['git', 'ls-files', '-z', '--', str(PRIVATE_DIR)], cwd=workspace, check=True, capture_output=True)
+    if tracked.stdout:
+        raise RuntimeError('Private output directory contains tracked files')
+    profile_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _restrict_private_dir_permissions(profile_dir)
+    def private_write(name: str, content: str) -> None:
+        target = profile_dir / name
+        if target.is_symlink():
+            raise RuntimeError('Unsafe private output target')
+        fd, temporary = tempfile.mkstemp(dir=profile_dir)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+                stream.write(content)
+            os.replace(temporary, target)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
     metadata = {
         "synced_at": datetime.now().isoformat(),
         "source_path": payload["source_path"],
         "about_user_message": payload.get("about_user_message", ""),
         "about_model_message": payload.get("about_model_message", ""),
     }
-    SYNCED_PROMPT_JSON.write_text(
-        json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    SYNCED_PROMPT_MD.write_text(render_markdown(payload), encoding="utf-8")
+    private_write('synced_chatgpt_custom_instructions.json', json.dumps(metadata, ensure_ascii=False, indent=2) + '\n')
+    private_write('synced_chatgpt_custom_instructions.md', render_markdown(payload))
 
 
 def main() -> int:
@@ -152,11 +183,13 @@ def main() -> int:
     args = parser.parse_args()
 
     workspace = Path(args.workspace).expanduser().resolve()
-    payload = choose_source(workspace, args.source or None)
+    try:
+        payload = choose_source(workspace, args.source or None)
+    except (OSError, ValueError):
+        print("Private sync source unavailable.")
+        return 1
 
     print("== ChatGPT Custom Instructions Sync ==")
-    print(f"workspace: {workspace}")
-    print(f"source: {payload['source_path']}")
     print(f"about_user_message: {'yes' if payload.get('about_user_message') else 'no'}")
     print(
         f"about_model_message: {'yes' if payload.get('about_model_message') else 'no'}"
@@ -164,12 +197,15 @@ def main() -> int:
 
     if args.dry_run:
         print("\n[Preview]")
-        print(render_markdown(payload))
+        print("Private content withheld; no files written.")
         return 0
 
-    write_outputs(payload)
-    print(f"\nSynced markdown -> {SYNCED_PROMPT_MD}")
-    print(f"Synced metadata -> {SYNCED_PROMPT_JSON}")
+    try:
+        write_outputs(payload, workspace)
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        print("Private sync blocked; check local configuration.")
+        return 1
+    print('Private sync completed.')
     print("桌面智能體下次建立 prompt 時，會優先讀這份同步檔。")
     return 0
 
