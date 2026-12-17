@@ -47,7 +47,7 @@ function runFixedTest(workspace, profile, { runner, target, timeoutSec }) {
 export function collectRegisteredProjectsEvidence(repoRoot, provenance) {
   const profiles = JSON.parse(fs.readFileSync(path.join(repoRoot, "runtime", "test-profiles.json"), "utf8"));
   if (profiles.policy?.arbitrary_shell !== false) throw new Error("registered_project_policy_unsafe");
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "rts01-registered-tests-"));
+  const scratch = fs.mkdtempSync(path.join(repoRoot, "runtime", ".registered-tests-"));
   const workspace = new VaultWorkspace({
     workspaceRoot: repoRoot,
     auditDir: path.join(scratch, "audit"),
@@ -55,6 +55,7 @@ export function collectRegisteredProjectsEvidence(repoRoot, provenance) {
     autoApprove: false,
   });
 
+  try {
   const registeredProjects = REGISTERED_PROJECT_IDS.map((projectId) => {
     const profile = profiles.projects?.[projectId];
     const rootExists = insideProjectRoot(repoRoot, profile?.root);
@@ -82,6 +83,9 @@ export function collectRegisteredProjectsEvidence(repoRoot, provenance) {
     writes_forbidden: true,
     registered_projects: registeredProjects,
   };
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

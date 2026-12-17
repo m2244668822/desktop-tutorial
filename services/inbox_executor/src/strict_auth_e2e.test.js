@@ -54,7 +54,7 @@ test("strict MCP records the fixture path and only permits the bounded test", ()
     const server = fileURLToPath(new URL("../../vault_workspace_mcp/src/server.js", import.meta.url));
     const result = spawnSync(process.execPath, [server], {
       env: { ...process.env, VAULT_WORKSPACE_ROOT: root, RTS01_MCP_EVIDENCE: evidence,
-        MCP_AUDIT_DIR: path.join(fixture, "audit"), MCP_TRASH_DIR: path.join(fixture, "trash"), MCP_FRAMING: "newline" },
+        MCP_AUDIT_DIR: path.join(root, "audit"), MCP_TRASH_DIR: path.join(root, "trash"), MCP_FRAMING: "newline" },
       input, encoding: "utf8", timeout: 45000,
     });
     assert.equal(result.status, 0, result.stderr);
