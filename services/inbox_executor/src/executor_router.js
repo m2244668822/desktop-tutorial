@@ -44,6 +44,24 @@ function truthy(value) {
   return ["1", "true", "yes", "on"].includes(String(value || "").trim().toLowerCase());
 }
 
+function quotaState(capabilities, env, executor, nowMs = Date.now()) {
+  const upper = executor.toUpperCase();
+  const row = capabilities?.executor_quota?.[executor] || {};
+  const envExhausted = truthy(env[`WHITE_STUDIO_${upper}_QUOTA_EXHAUSTED`]);
+  const envCooldown = String(env[`WHITE_STUDIO_${upper}_COOLDOWN_UNTIL`] || "").trim();
+  const cooldownUntil = String(row.cooldown_until || envCooldown || "").trim() || null;
+  const cooldownMs = cooldownUntil ? Date.parse(cooldownUntil) : NaN;
+  const cooldownActive = Number.isFinite(cooldownMs) && cooldownMs > nowMs;
+  const zeroRemaining = typeof row.remaining === "number" && row.remaining <= 0;
+  const exhausted = Boolean(row.quota_exhausted) || envExhausted || cooldownActive || zeroRemaining;
+  const reason = cooldownActive
+    ? "quota_cooldown_active"
+    : (Boolean(row.quota_exhausted) || envExhausted || zeroRemaining)
+      ? "quota_exhausted"
+      : "ok";
+  return { available: !exhausted, exhausted, reason, cooldown_until: cooldownUntil };
+}
+
 function executorLoadHint(env, name) {
   const upper = name.toUpperCase();
   return {
@@ -228,6 +246,7 @@ export function routeInboxTask(text, capabilities = {}, env = process.env) {
   }
 
   const canUse = (name) => readiness(capabilities, name).headless_ready;
+  const nowMs = Number.isFinite(Number(env.WHITE_STUDIO_NOW_MS)) ? Number(env.WHITE_STUDIO_NOW_MS) : Date.now();
 
   if (requested === "codex" || requested === "cursor") {
     if (!canUse(requested)) {
@@ -240,6 +259,21 @@ export function routeInboxTask(text, capabilities = {}, env = process.env) {
         code: "executor_unavailable",
         headless: true,
         requires_ui: false,
+      };
+    }
+    const quota = quotaState(capabilities, env, requested, nowMs);
+    if (quota.exhausted) {
+      // Never silently substitute a locked executor when its quota is exhausted.
+      return {
+        ok: false,
+        route,
+        requested_executor: requested,
+        selected_executor: null,
+        reason: `${requested}_${quota.reason}`,
+        code: "executor_quota_exhausted",
+        headless: true,
+        requires_ui: false,
+        cooldown_until: quota.cooldown_until,
       };
     }
     return {
@@ -260,18 +294,31 @@ export function routeInboxTask(text, capabilities = {}, env = process.env) {
     .filter((item) => item === "codex" || item === "cursor");
 
   const uniqueOrder = [...new Set(order)];
+  const skippedExecutors = [];
+  const eligible = [];
+  for (const candidate of uniqueOrder) {
+    if (!canUse(candidate)) {
+      skippedExecutors.push({ executor: candidate, reason: "not_headless_ready" });
+      continue;
+    }
+    const quota = quotaState(capabilities, env, candidate, nowMs);
+    if (quota.exhausted) {
+      skippedExecutors.push({ executor: candidate, reason: quota.reason, cooldown_until: quota.cooldown_until });
+      continue;
+    }
+    eligible.push(candidate);
+  }
 
   if (hasCapacityHints(env)) {
-    const ranked = uniqueOrder
+    const ranked = eligible
       .map((candidate, index) => {
         const hint = executorLoadHint(env, candidate);
-        const ready = canUse(candidate);
-        const score = ready && !hint.busy && hint.capacity > 0
+        const score = !hint.busy && hint.capacity > 0
           ? hint.capacity - hint.load
           : -1;
-        return { candidate, index, ready, score, ...hint };
+        return { candidate, index, score, ...hint };
       })
-      .filter((item) => item.ready && item.score >= 0)
+      .filter((item) => item.score >= 0)
       .sort((a, b) => (b.score - a.score) || (a.index - b.index));
 
     if (ranked.length > 0) {
@@ -285,6 +332,7 @@ export function routeInboxTask(text, capabilities = {}, env = process.env) {
         code: "ok",
         headless: true,
         requires_ui: false,
+        ...(skippedExecutors.length ? { skipped_executors: skippedExecutors } : {}),
         scheduler: {
           policy: "capacity-aware-v1",
           capacity: picked.capacity,
@@ -295,29 +343,32 @@ export function routeInboxTask(text, capabilities = {}, env = process.env) {
     }
   }
 
-  for (const candidate of uniqueOrder) {
-    if (canUse(candidate)) {
-      return {
-        ok: true,
-        route,
-        requested_executor: "auto",
-        selected_executor: candidate,
-        reason: "auto_selected_" + candidate,
-        code: "ok",
-        headless: true,
-        requires_ui: false,
-      };
-    }
+  if (eligible.length > 0) {
+    const picked = eligible[0];
+    const usedFallback = skippedExecutors.some((item) => item.reason.startsWith("quota"));
+    return {
+      ok: true,
+      route,
+      requested_executor: "auto",
+      selected_executor: picked,
+      reason: (usedFallback ? "fallback_selected_" : "auto_selected_") + picked,
+      code: "ok",
+      headless: true,
+      requires_ui: false,
+      ...(skippedExecutors.length ? { skipped_executors: skippedExecutors } : {}),
+    };
   }
 
+  const allQuotaExhausted = skippedExecutors.length > 0 && skippedExecutors.some((item) => item.reason.startsWith("quota"));
   return {
     ok: false,
     route,
     requested_executor: "auto",
     selected_executor: null,
-    reason: "no_headless_executor_ready",
-    code: "executor_unavailable",
+    reason: allQuotaExhausted ? "all_executors_quota_exhausted" : "no_headless_executor_ready",
+    code: allQuotaExhausted ? "executor_quota_exhausted" : "executor_unavailable",
     headless: true,
     requires_ui: false,
+    ...(skippedExecutors.length ? { skipped_executors: skippedExecutors } : {}),
   };
 }

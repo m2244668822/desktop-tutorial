@@ -7,8 +7,21 @@ import { VaultWorkspace } from "../../vault_workspace_mcp/src/workspace.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const vaultRoot = path.resolve(
-  process.env.VAULT_WORKSPACE_ROOT || path.join(__dirname, "..", "..", "..", "..")
+  process.env.VAULT_WORKSPACE_ROOT || path.join(__dirname, "..", "..", "..", "..", "..")
 );
+
+async function probeOperatorOllama(baseUrl = process.env.ANGEL_OLLAMA_BASE || "http://127.0.0.1:11435") {
+  const normalized = String(baseUrl).replace(/\/$/, "");
+  try {
+    const response = await fetch(`${normalized}/api/tags`, { signal: AbortSignal.timeout(1500) });
+    if (!response.ok) return { reachable: false, base: normalized, status: response.status, models: [] };
+    const data = await response.json();
+    const models = Array.isArray(data?.models) ? data.models.map((m) => m.name).filter(Boolean) : [];
+    return { reachable: true, base: normalized, status: response.status, models };
+  } catch (error) {
+    return { reachable: false, base: normalized, status: 0, models: [], error: String(error?.message || error) };
+  }
+}
 
 function git(args) {
   const r = spawnSync("git", args, { cwd: vaultRoot, encoding: "utf8", timeout: 10000 });
@@ -33,11 +46,19 @@ const queued = fs.existsSync(queueDir)
   ? fs.readdirSync(queueDir).filter((name) => name.toLowerCase().endsWith(".md")).length
   : 0;
 
+const localModel = await probeOperatorOllama();
+
 const result = {
   ok: true,
   checked_at: new Date().toISOString(),
   vault_root: vaultRoot,
   platform: capabilities.platform,
+  host_identity: {
+    computer_name: process.env.COMPUTERNAME || "",
+    operator_root_exists: fs.existsSync("D:\\m2244668822"),
+    runner_root_exists: fs.existsSync("D:\\m2244668822\\actions-runner") || fs.existsSync("C:\\actions-runner"),
+  },
+  local_model: localModel,
   git: {
     status: git(["status", "--short"]),
     head: git(["rev-parse", "HEAD"]),
