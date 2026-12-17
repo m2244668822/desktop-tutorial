@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
   assertAllowedPath,
+  assertPhysicalPath,
   assertApproval,
   riskForTool,
 } from "./permission.js";
@@ -58,6 +59,8 @@ export class VaultWorkspace {
     autoApprove = false,
   }) {
     this.root = path.resolve(workspaceRoot);
+    assertPhysicalPath(this.root, path.resolve(auditDir));
+    assertPhysicalPath(this.root, path.resolve(trashDir));
     this.auditDir = path.resolve(auditDir);
     this.trashDir = path.resolve(trashDir);
     this.autoApprove = autoApprove;
@@ -71,6 +74,7 @@ export class VaultWorkspace {
       ? path.resolve(relOrAbs)
       : path.resolve(this.root, relOrAbs);
     assertAllowedPath(this.root, target);
+    assertPhysicalPath(this.root, target);
     return target;
   }
 
@@ -85,7 +89,9 @@ export class VaultWorkspace {
       ...event,
     };
     const line = JSON.stringify(row) + "\n";
-    fs.appendFileSync(path.join(this.auditDir, "mcp-audit.jsonl"), line, "utf8");
+    const auditFile = path.join(this.auditDir, "mcp-audit.jsonl");
+    assertPhysicalPath(this.root, auditFile);
+    fs.appendFileSync(auditFile, line, "utf8");
     return row;
   }
 
@@ -117,6 +123,11 @@ export class VaultWorkspace {
         if (hits.length >= maxHits) break;
         if (e.name === ".git" || e.name === "node_modules" || e.name === "runtime") continue;
         const full = path.join(current, e.name);
+        try {
+          this.resolve(full);
+        } catch {
+          continue;
+        }
         if (e.isDirectory()) {
           await walk(full);
           continue;
@@ -780,6 +791,7 @@ export class VaultWorkspace {
     const action_id = crypto.randomUUID();
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     const dest = path.join(this.trashDir, `${stamp}__${path.basename(src)}`);
+    this.resolve(dest);
     const diff_hash = sha256(`${this.rel(src)}=>trash:${dest}`);
     const approved = this._approvalOrAuto(level, { action_id, diff_hash, approval });
     assertApproval(level, approved);

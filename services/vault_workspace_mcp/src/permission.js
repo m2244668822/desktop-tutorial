@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+
 /**
  * Permission levels aligned with ChatGPT Web MCP 本機檔案執行流程 §4.
  * Deny-by-default for secrets and paths outside workspace_root.
@@ -44,6 +47,40 @@ export function assertAllowedPath(workspaceRoot, targetPath) {
     const err = new Error("path_denied_by_policy");
     err.code = "path_denied_by_policy";
     throw err;
+  }
+}
+
+// Reject links (including Windows junctions) in every existing component.
+// Check the nearest existing ancestor for paths that will be created.
+export function assertPhysicalPath(workspaceRoot, targetPath) {
+  const root = path.resolve(workspaceRoot);
+  const target = path.resolve(targetPath);
+  assertAllowedPath(root, target);
+  const realRoot = fs.realpathSync(root);
+  const relative = path.relative(root, target);
+  let current = root;
+  for (const part of relative.split(path.sep).filter(Boolean)) {
+    current = path.join(current, part);
+    let stat;
+    try {
+      stat = fs.lstatSync(current);
+    } catch (err) {
+      if (err.code === "ENOENT") break;
+      throw err;
+    }
+    if (stat.isSymbolicLink()) {
+      const err = new Error("path_link_denied");
+      err.code = "path_link_denied";
+      throw err;
+    }
+    const real = fs.realpathSync(current);
+    const rel = path.relative(realRoot, real);
+    if (rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) {
+      const err = new Error("path_outside_workspace");
+      err.code = "path_outside_workspace";
+      throw err;
+    }
+    assertAllowedPath(realRoot, real);
   }
 }
 
