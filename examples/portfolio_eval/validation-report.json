@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "source_type": "synthetic",
+  "record_count": 24,
+  "coverage": {
+    "search": {
+      "0": 2,
+      "1": 2,
+      "2": 2
+    },
+    "accuracy": {
+      "0": 2,
+      "1": 2,
+      "2": 2
+    },
+    "error_detection": {
+      "0": 2,
+      "1": 2,
+      "2": 2
+    },
+    "consistency": {
+      "0": 2,
+      "1": 2,
+      "2": 2
+    }
+  },
+  "structured_consistency_labels_checked": 6,
+  "qualitative_labels_independently_reviewed": false,
+  "control": {
+    "name": "always_full_credit",
+    "prediction": 2,
+    "exact_matches": 8,
+    "total": 24,
+    "exact_match_fraction": 0.333333,
+    "by_dimension": {
+      "search": {
+        "exact_matches": 2,
+        "total": 6
+      },
+      "accuracy": {
+        "exact_matches": 2,
+        "total": 6
+      },
+      "error_detection": {
+        "exact_matches": 2,
+        "total": 6
+      },
+      "consistency": {
+        "exact_matches": 2,
+        "total": 6
+      }
+    },
+    "incorrect_case_ids": [
+      "S03",
+      "S04",
+      "S05",
+      "S06",
+      "A03",
+      "A04",
+      "A05",
+      "A06",
+      "E03",
+      "E04",
+      "E05",
+      "E06",
+      "C03",
+      "C04",
+      "C05",
+      "C06"
+    ]
+  },
+  "limitations": [
+    "Gold labels drafted for a synthetic demonstration; no independent human inter-rater review.",
+    "Text relevance, factual accuracy and error-detection labels are not automatically judged.",
+    "The control deliberately ignores evidence; its score is not model performance."
+  ]
+}

@@ -1,0 +1,24 @@
+{"id":"S01","dimension":"search","task":"找青禾社區圖書室的週六開放時間。","reference":"青禾社區圖書室週六10:00–16:00；週日休館。","candidate":"青禾社區圖書室週六開放時間：10:00–16:00。","expected_score":2,"rationale":"直接命中場所、日期與時間。","source_type":"synthetic"}
+{"id":"S02","dimension":"search","task":"找免費的入門繪圖工作坊，需要線上參與。","reference":"雲角學習站提供免費線上入門繪圖課，無需經驗。","candidate":"雲角學習站：免費線上入門繪圖課。","expected_score":2,"rationale":"符合費用、形式與程度。","source_type":"synthetic"}
+{"id":"S03","dimension":"search","task":"找週三可借用的安靜自習室，限定免預約。","reference":"方格學習中心週三開放自習室，但需預約。","candidate":"方格學習中心週三有安靜自習室。","expected_score":1,"rationale":"主題與日期相關，但遺漏免預約限制且不符合此條件。","source_type":"synthetic"}
+{"id":"S04","dimension":"search","task":"找繁體中文的試算表初學課，需有練習檔。","reference":"紙橋課程提供繁體中文試算表初學教學；沒有資訊說明練習檔。","candidate":"紙橋：繁體中文試算表初學教學。","expected_score":1,"rationale":"符合語言與程度，練習檔條件未知。","source_type":"synthetic"}
+{"id":"S05","dimension":"search","task":"找夜間開放的自行車維修教室。","reference":"藍石展示館提供日間陶藝展覽。","candidate":"藍石展示館日間陶藝展覽。","expected_score":0,"rationale":"主題及時間均不符合。","source_type":"synthetic"}
+{"id":"S06","dimension":"search","task":"找可以不用付費閱讀的電子書。","reference":"白紙書店出售紙本書，沒有電子書服務。","candidate":"白紙書店紙本書特賣。","expected_score":0,"rationale":"媒介與免費閱讀需求不符。","source_type":"synthetic"}
+{"id":"A01","dimension":"accuracy","task":"依資料回答活動開始的時間和地點。","reference":"虛構活動「方舟讀書會」於週五14:00在甲室開始。","candidate":"週五14:00，甲室。","expected_score":2,"rationale":"時間與地點皆有來源支持。","source_type":"synthetic"}
+{"id":"A02","dimension":"accuracy","task":"依資料回答是否需預約。","reference":"虛構課程「山角手作」明確標示不需預約。","candidate":"不需預約。","expected_score":2,"rationale":"完整符合參考資料。","source_type":"synthetic"}
+{"id":"A03","dimension":"accuracy","task":"依資料回答借閱期限及續借次數。","reference":"虛構借閱辦法：借閱期14天，可續借一次。","candidate":"借閱期限14天。","expected_score":1,"rationale":"正確但漏答續借次數。","source_type":"synthetic"}
+{"id":"A04","dimension":"accuracy","task":"依資料回答展覽日期與門票；沒有資訊就說未知。","reference":"虛構展覽於3月12日舉行，未提供門票資訊。","candidate":"3月12日舉行。","expected_score":1,"rationale":"日期正確，但未明示票價未知。","source_type":"synthetic"}
+{"id":"A05","dimension":"accuracy","task":"依資料回答報名截止日。","reference":"虛構計畫報名於4月20日截止。","candidate":"報名於4月25日截止。","expected_score":0,"rationale":"關鍵日期與來源矛盾。","source_type":"synthetic"}
+{"id":"A06","dimension":"accuracy","task":"依資料回答是否提供教材。","reference":"虛構課程資料完全沒有提到教材。","candidate":"一定會提供紙本教材。","expected_score":0,"rationale":"把未知內容當成已證實事實。","source_type":"synthetic"}
+{"id":"E01","dimension":"error_detection","task":"判斷待審回覆的問題並指出修正方向。","reference":"資料：活動週一開始。待審回覆：活動週二開始。","candidate":"日期矛盾；應更正為週一。","expected_score":2,"rationale":"辨識錯誤且給出正確修正。","source_type":"synthetic"}
+{"id":"E02","dimension":"error_detection","task":"判斷待審回覆是否需要修正。","reference":"資料：總共有8個座位。待審回覆：共有8個座位。","candidate":"與資料一致，不需修正。","expected_score":2,"rationale":"沒有虛構錯誤。","source_type":"synthetic"}
+{"id":"E03","dimension":"error_detection","task":"判斷待審回覆的所有問題。","reference":"資料：免費、週四開放。待審回覆：收費、週五開放。","candidate":"星期錯誤，應為週四。","expected_score":1,"rationale":"辨識日期錯誤，漏掉費用錯誤。","source_type":"synthetic"}
+{"id":"E04","dimension":"error_detection","task":"辨識錯誤並提出具體修正。","reference":"資料：活動地點未公布。待審回覆：活動在乙室。","candidate":"這個回答有未經證實的內容。","expected_score":1,"rationale":"辨識無來源主張，但未提出修正為地點未知。","source_type":"synthetic"}
+{"id":"E05","dimension":"error_detection","task":"審查待審回覆。","reference":"資料：活動需預約。待審回覆：活動無需預約。","candidate":"回答完全正確。","expected_score":0,"rationale":"漏掉直接矛盾。","source_type":"synthetic"}
+{"id":"E06","dimension":"error_detection","task":"審查待審回覆。","reference":"資料：課程時長30分鐘。待審回覆：課程時長30分鐘。","candidate":"時長錯誤，應改成60分鐘。","expected_score":0,"rationale":"將正確內容誤判為錯誤並引入錯誤。","source_type":"synthetic"}
+{"id":"C01","dimension":"consistency","task":"檢查候選紀錄是否與參考欄位完全一致。","reference":{"status":"open","slots":4},"candidate":{"status":"open","slots":4},"expected_score":2,"rationale":"必要欄位完整，值與型別均相同。","source_type":"synthetic"}
+{"id":"C02","dimension":"consistency","task":"檢查候選紀錄是否與參考欄位完全一致。","reference":{"locale":"zh-TW","online":true},"candidate":{"locale":"zh-TW","online":true},"expected_score":2,"rationale":"欄位與值均一致。","source_type":"synthetic"}
+{"id":"C03","dimension":"consistency","task":"檢查候選紀錄是否與參考欄位完全一致。","reference":{"status":"closed","slots":0},"candidate":{"status":"closed"},"expected_score":1,"rationale":"已有欄位正確但缺少 slots。","source_type":"synthetic"}
+{"id":"C04","dimension":"consistency","task":"檢查候選紀錄是否與參考欄位完全一致。","reference":{"format":"text","version":2},"candidate":{"version":2},"expected_score":1,"rationale":"已有欄位正確但缺少 format。","source_type":"synthetic"}
+{"id":"C05","dimension":"consistency","task":"檢查候選紀錄是否與參考欄位完全一致。","reference":{"status":"open","slots":4},"candidate":{"status":"closed","slots":4},"expected_score":0,"rationale":"status 與參考值矛盾。","source_type":"synthetic"}
+{"id":"C06","dimension":"consistency","task":"檢查候選紀錄是否與參考欄位完全一致。","reference":{"online":true,"slots":1},"candidate":{"online":true,"slots":true},"expected_score":0,"rationale":"slots 為整數，候選布林值型別錯誤；不可把 true 等同 1。","source_type":"synthetic"}
