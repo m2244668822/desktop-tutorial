@@ -28,7 +28,7 @@ Areas of interest include AI response evaluation, search relevance, data annotat
 
 ## Public data policy
 
-This repository is a technical showcase rather than a personal data export. Raw conversations, private records, live configuration secrets, and unreviewed runtime outputs are outside the public-data boundary. See the [publication rules](docs/PUBLIC-DATA-BOUNDARY.md) and [data tracking tiers](docs/DATA_TRACKING_TIERS.md). Historical revisions have not been comprehensively audited.
+This repository is a technical showcase rather than a personal data export. Raw conversations, private records, live configuration secrets, and unreviewed runtime outputs are outside the public-data boundary. See the [publication rules](docs/PUBLIC-DATA-BOUNDARY.md) and [data tracking tiers](docs/DATA_TRACKING_TIERS.md). Historical revisions have not been comprehensively audited. See the [public data classification and sample audit](docs/PUBLIC-DATA-CLASSIFICATION.md) for release decisions and a bounded synthetic fixture validation.
 
 ## About the candidate
 
