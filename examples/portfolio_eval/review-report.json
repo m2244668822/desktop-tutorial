@@ -1,0 +1,86 @@
+{
+  "source_git_blob": "9a1d07815a2fcba9d95e08a6e23ef1cae15b461d",
+  "source_records": 24,
+  "development_ids": [
+    "A02",
+    "A03",
+    "A06",
+    "C01",
+    "C03",
+    "C06",
+    "E02",
+    "E03",
+    "E05",
+    "S02",
+    "S04",
+    "S06"
+  ],
+  "rehearsal_ids": [
+    "A01",
+    "A04",
+    "A05",
+    "C02",
+    "C04",
+    "C05",
+    "E01",
+    "E04",
+    "E06",
+    "S01",
+    "S03",
+    "S05"
+  ],
+  "development_count": 12,
+  "rehearsal_count": 12,
+  "rehearsal_strata": 12,
+  "packet_fields": [
+    "candidate",
+    "case_id",
+    "dimension",
+    "reference",
+    "task"
+  ],
+  "real_holdout_status": "NOT_AVAILABLE: previously public corpus",
+  "independent_human_ratings": {
+    "status": "NOT_COLLECTED",
+    "pairs": 0,
+    "exact_agreement": null,
+    "kappa": null
+  },
+  "simulated_formula_check": {
+    "label": "SIMULATED arithmetic test, not reviewer data",
+    "a": [
+      0,
+      0,
+      1,
+      2
+    ],
+    "b": [
+      0,
+      1,
+      1,
+      2
+    ],
+    "pairs": 4,
+    "exact_matches": 3,
+    "exact_agreement": 0.75,
+    "quadratic_weighted_kappa": 0.8,
+    "confusion_matrix_rows_a_columns_b": [
+      [
+        1,
+        1,
+        0
+      ],
+      [
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        1
+      ]
+    ],
+    "kappa_undefined_reason": null
+  }
+}

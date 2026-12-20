@@ -63,3 +63,7 @@ The negative control deliberately ignores evidence, demonstrating why indiscrimi
 5. For a future evaluator, freeze a held-out set before tuning; report per-dimension results, disagreements and scope. Do not tune on a held-out set.
 
 Limitations: only 24 intentionally balanced synthetic examples; no live search, actual model runs, independent human labeling, production data or measured generalization. The validator does not understand human language and does not prove the quality of the 18 qualitative scores.
+
+## R4 independent review rehearsal
+
+See the [independent review contract](INDEPENDENT-REVIEW.md) and [rehearsal report](review-report.json) for a non-blind desk audit, paired-score calculation and a fixed 12/12 rehearsal split. No independent human ratings or genuine unseen holdout are available.
