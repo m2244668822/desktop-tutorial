@@ -20,6 +20,23 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readInbox, resolveInboxPath, contractHash, taskIdFromText } from "./inbox.js";
 import { lookupAttempt, patchAttempt } from "./attempts.js";
+import { runClaimOnce, finishClaim } from "./remote_claim.js";
+
+// Explicit candidate mode. The legacy transport below remains unchanged.
+if (process.argv.includes("--claim-once") || process.argv.includes("--resume-claim")) {
+  try {
+    const root = path.resolve(process.env.VAULT_WORKSPACE_ROOT || process.cwd());
+    const resume = process.argv.indexOf("--resume-claim");
+    const result = resume >= 0
+      ? finishClaim(root, process.argv[resume + 1])
+      : runClaimOnce(root, process.env.INBOX_CLAIM_JOURNAL_DIR);
+    process.stdout.write(JSON.stringify(result) + "\n");
+    process.exit(0);
+  } catch (error) {
+    process.stderr.write("[remote-claim] " + (error.code || "claim_failed") + "\n");
+    process.exit(2);
+  }
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const vaultRoot = path.resolve(

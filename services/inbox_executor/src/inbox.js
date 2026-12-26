@@ -99,7 +99,7 @@ export function currentTaskEnvelope(text) {
   const stop = sections
     .slice(currentIndex + 1)
     .find((section) =>
-      /^## (?:Executor Claim|Result|History|Links|待排入|待處理|過去任務)/.test(
+      /^## (?:Executor Claim|Remote Claim v1|Result|History|Links|待排入|待處理|過去任務)/.test(
         section.heading
       )
     );

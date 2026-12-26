@@ -24,6 +24,8 @@ import {
   resolveInboxPath,
 } from "./inbox.js";
 import { lookupAttempt, recordAttempt } from "./attempts.js";
+import { beforeClaimedAction, readJournal, validateClaimInput, saveToolEvidence } from "./remote_claim.js";
+import { contractField } from "./executor_router.js";
 import {
   executorIdentityFromEnvironment,
   executorIdentityMarkdown,
@@ -38,6 +40,8 @@ const vaultRoot = path.resolve(
 const inboxPath = process.env.INBOX_PATH || resolveInboxPath(vaultRoot);
 const pollMs = Number(process.env.INBOX_POLL_MS || 5000);
 const once = process.argv.includes("--once");
+const remoteClaimed = process.argv.includes("--remote-claimed");
+const claimFile = process.env.INBOX_REMOTE_CLAIM_FILE;
 const autoApproveEnv = process.env.INBOX_AUTO_APPROVE === "1";
 
 const auditDir = path.join(vaultRoot, "runtime", ".mcp-audit");
@@ -88,6 +92,19 @@ async function runContract() {
 
   const { text, status } = readInbox(inboxPath);
   if (status !== "queued") return;
+  if (!remoteClaimed && contractField(text, "claim_protocol") === "remote-v1") {
+    log("remote_claim_required; no action executed");
+    return;
+  }
+  // The candidate path must verify remote ownership before any local action.
+  if (remoteClaimed) {
+    const journal = readJournal(claimFile);
+    if (journal.phase !== "claimed" || journal.result_file !== path.resolve(inboxPath)) {
+      throw Object.assign(new Error("claim_context_invalid"), { code: "claim_context_invalid" });
+    }
+    validateClaimInput(vaultRoot, claimFile, text);
+    beforeClaimedAction(vaultRoot, claimFile);
+  }
 
   const taskId = taskIdFromText(text);
   const hash = contractHash(text);
@@ -143,7 +160,7 @@ async function runContract() {
 
   const found = classifyMechanicalActions(next);
   const mechanical = found.ok ? found.parsed : null;
-  const traceId = crypto.randomUUID();
+  const traceId = remoteClaimed ? readJournal(claimFile).claim.trace_id : crypto.randomUUID();
   log(`trace_id=${traceId} task_id=${taskId} parse=${found.code}`);
 
   if (!found.ok) {
@@ -184,6 +201,7 @@ async function runContract() {
   const results = [];
   try {
     for (const step of mechanical.actions) {
+      if (remoteClaimed) beforeClaimedAction(vaultRoot, claimFile);
       const tool = step.tool;
       const args = step.args || {};
       if (!ALLOWED.has(tool)) {
@@ -218,6 +236,17 @@ async function runContract() {
         }
       }
       const out = await dispatch(ws, tool, args);
+      if (remoteClaimed) saveToolEvidence(claimFile, out);
+      if (remoteClaimed && out?.ok !== true) {
+        throw Object.assign(new Error("bounded_test_failed"), { code: "bounded_test_failed" });
+      }
+      if (remoteClaimed) {
+        results.push({ tool, ok: true, out: {
+          exit_code: out.exit_code, timed_out: out.timed_out, duration_ms: out.duration_ms,
+          runner: out.runner, target: out.target
+        } });
+        continue;
+      }
       const slim =
         out && typeof out === "object"
           ? {
@@ -261,6 +290,7 @@ async function runContract() {
     log(`done trace_id=${traceId}`);
   } catch (err) {
     const code = err.code || "error";
+    const safeMessage = remoteClaimed ? String(code) : err.message;
     next = setStatus(fs.readFileSync(inboxPath, "utf8"), "blocked");
     const extra =
       err.proposed != null
@@ -270,7 +300,7 @@ async function runContract() {
     const identityValidation =
       err.identityValidation ||
       validateClaimResult(fs.readFileSync(inboxPath, "utf8"), taskId, executorIdentity);
-    const resultMarkdown = `- trace_id：\`${traceId}\`\n- task_id：\`${taskId}\`\n- 時間：${new Date().toISOString()}\n- 結果：blocked\n${executorIdentityMarkdown(executorIdentity, identityValidation)}\n- code：\`${code}\`\n- failure_class：\`${policy.klass}\`\n- auto_retry：${policy.auto_retry}\n- message：${err.message}${extra}`;
+    const resultMarkdown = `- trace_id：\`${traceId}\`\n- task_id：\`${taskId}\`\n- 時間：${new Date().toISOString()}\n- 結果：blocked\n${executorIdentityMarkdown(executorIdentity, identityValidation)}\n- code：\`${code}\`\n- failure_class：\`${policy.klass}\`\n- auto_retry：${policy.auto_retry}\n- message：${safeMessage}${extra}`;
     next = upsertDaemonResult(next, resultMarkdown);
     fs.writeFileSync(inboxPath, next, "utf8");
     recordAttempt(vaultRoot, taskId, {
