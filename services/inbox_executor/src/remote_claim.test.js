@@ -231,6 +231,33 @@ if (process.argv[2] === "--worker") {
     assert.equal(count(f.a), 0);
   });
 
+  test("sync CLI publishes once and exits on an empty queue", () => {
+    const f = fixture();
+    const cli = path.join(here, "sync.js");
+    const env = { ...process.env, VAULT_WORKSPACE_ROOT: f.a, INBOX_CLAIM_JOURNAL_DIR: f.journal };
+    const first = spawnSync(process.execPath, [cli, "--claim-once"], { env, encoding: "utf8", timeout: 90000 });
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal(JSON.parse(first.stdout).status, "done");
+    const second = spawnSync(process.execPath, [cli, "--claim-once"], { env, encoding: "utf8", timeout: 90000 });
+    assert.equal(second.status, 0, second.stderr);
+    assert.equal(JSON.parse(second.stdout).code, "queue_empty");
+    assert.equal(count(f.a), 1);
+  });
+
+  test("unapproved actions and dirty test fixtures are rejected before claim", () => {
+    const f = fixture();
+    const extra = path.join(f.a, "runtime", ".mcp-automation-fixture", "tests", "extra.test.cjs");
+    fs.writeFileSync(extra, "throw new Error('must not run');\n");
+    assert.throws(() => acquireRemoteClaim(f.a, f.journal), /test_fixture_not_clean/);
+    assert.match(readRemote(f.a).text, /^status: queued$/m);
+    const other = fixture();
+    changeRemote(other, text => text.replace("runtime.run_test", "workspace.patch"));
+    git(other.a, "fetch", "origin");
+    git(other.a, "checkout", "--detach", "origin/main");
+    assert.throws(() => acquireRemoteClaim(other.a, other.journal), /test_not_allowlisted/);
+    assert.match(readRemote(other.a).text, /^status: queued$/m);
+  });
+
   test("legacy daemon can execute a stale queued checkout despite a new claim", () => {
     const f = fixture(), acquired = acquireRemoteClaim(f.a, f.journal);
     assert.equal(acquired.code, "claimed");
