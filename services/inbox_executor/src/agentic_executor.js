@@ -21,7 +21,8 @@ import {
 } from "./executor_identity.js";
 import { contractField, routeInboxTask } from "./executor_router.js";
 import { normalizeProjectReference } from "./project_reference.js";
-import { buildTerminalResult, createOperationId, operationResultFields } from "./operation.js";
+import { buildTerminalResult, operationResultFields, resolveOperationId } from "./operation.js";
+import { agentEnvironment, pushResultBranch } from "./git_publication.js";
 import { createRtsFixtureWorktree } from "./rts_fixture_worktree.js";
 import { classifyRtsReport, fixtureServer, fixtureTools, inspectRtsAgentEvents } from "./rts_agent_evidence.js";
 
@@ -321,8 +322,10 @@ const legacyRtsProbe = process.env.RTS01_MCP_PROBE_BASELINE === "1" && /^rts01-m
 const strictAuth = contractField(initial.text, "auth_mode")?.trim().toLowerCase() === "chatgpt";
 const runId = process.env.GITHUB_RUN_ID || "";
 const runAttempt = process.env.GITHUB_RUN_ATTEMPT || "";
-const operationId = (strictAuth ? process.env.INBOX_OPERATION_ID : "") || createOperationId();
-const traceId = strictAuth ? crypto.randomUUID() : "";
+const operationId = resolveOperationId({
+  taskId, runId, attempt: runAttempt, operationId: process.env.INBOX_OPERATION_ID || "",
+});
+const traceId = crypto.randomUUID();
 const leaseId = strictAuth ? crypto.randomUUID() : "";
 const outputKind = String(contractField(initial.text, "Output") || "").trim().toLowerCase();
 const analysisOnly = new Set(["analysis", "summary", "checklist", "proposal", "reading-layer"]).has(outputKind);
@@ -339,7 +342,10 @@ if (decision.route !== "agentic") {
   process.stderr.write(`agentic-executor: route rejected ${JSON.stringify(decision)}\n`);
   process.exit(4);
 }
-let strictFields = [];
+let strictFields = [
+  `- run_id：\`${runId || "local"}\``,
+  `- trace_id：\`${traceId}\``,
+];
 if (strictAuth) {
   const runtimeRevision = String(git(__dirname, ["rev-parse", "HEAD"]).stdout || "").trim();
   const apiKeyFallback = Object.keys(process.env).some(key => /^(?:CODEX|OPENAI)_API_KEY$/i.test(key));
@@ -350,15 +356,13 @@ if (strictAuth) {
     .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "");
   const authClass = /^\s*Logged in using ChatGPT\s*$/im.test(loginText) ? "chatgpt" : "unverified";
   const headlessReady = capabilities.executor_readiness?.codex?.headless_ready === true;
-  strictFields = [
-    `- run_id：\`${runId}\``,
-    `- trace_id：\`${traceId}\``,
+  strictFields.push(
     `- runtime_revision：\`${runtimeRevision}\``,
     `- RTS01_AUTH_CLASS：\`${authClass}\``,
     `- RTS01_LOGIN_STATUS_EXIT：\`${login.status ?? "unavailable"}\``,
     `- RTS01_API_KEY_FALLBACK：\`${apiKeyFallback}\``,
     `- RTS01_HEADLESS_READY：\`${headlessReady}\``,
-  ];
+  );
   const expectedOperationId = `gha-${runId}-${runAttempt}-${taskId}`;
   const operationIdentityMatches =
     /^\d+$/.test(runId) &&
@@ -382,12 +386,13 @@ const selected = decision.selected_executor;
 const identity = buildIdentity(selected, capabilities, new Date());
 let running = setStatus(initial.text, "running");
 running = upsertExecutorClaim(running, taskId, identity);
-if (strictAuth) {
-  const leaseExpires = new Date(Date.now() + (maxAgentSeconds + 540) * 1000).toISOString();
-  strictFields.push(`- lease_id：\`${leaseId}\``, `- lease_expires_at：\`${leaseExpires}\``);
+{
+  const leaseExpires = strictAuth ? new Date(Date.now() + (maxAgentSeconds + 540) * 1000).toISOString() : "";
+  if (strictAuth) strictFields.push(`- lease_id：\`${leaseId}\``, `- lease_expires_at：\`${leaseExpires}\``);
   running = running.replace(
     /(^## Executor Claim[^\r\n]*\r?\n)/m,
-    `$1\n- run_id：\`${runId}\`\n- trace_id：\`${traceId}\`\n- lease_id：\`${leaseId}\`\n- lease_expires_at：\`${leaseExpires}\`\n`
+    `$1\n- run_id：\`${runId || "local"}\`\n- trace_id：\`${traceId}\`\n` +
+      (strictAuth ? `- lease_id：\`${leaseId}\`\n- lease_expires_at：\`${leaseExpires}\`\n` : "")
   );
 }
 fs.writeFileSync(inboxPath, running, "utf8");
@@ -560,11 +565,7 @@ if (selected === "codex") {
       cwd: agentProjectRoot,
       input: prompt,
       timeout: maxAgentSeconds * 1000,
-      env: strictAuth
-        ? Object.fromEntries(Object.keys(process.env)
-          .filter(key => !/(?:TOKEN|API_KEY|PASSWORD|SECRET|CREDENTIAL|COOKIE)/i.test(key))
-          .map(key => [key, process.env[key]]))
-        : process.env,
+      env: agentEnvironment(process.env)
     }
   );
 } else if (selected === "cursor") {
@@ -580,7 +581,7 @@ if (selected === "codex") {
       "enabled",
       prompt,
     ],
-    { cwd: agentProjectRoot, timeout: maxAgentSeconds * 1000, env: process.env }
+    { cwd: agentProjectRoot, timeout: maxAgentSeconds * 1000, env: agentEnvironment(process.env) }
   );
 } else {
   throw Object.assign(new Error("executor_not_supported"), { code: "executor_not_supported" });
@@ -760,11 +761,7 @@ if (validationOk) {
     if (commit.status === 0) {
       commitSha = String(git(worktreeRoot, ["rev-parse", "HEAD"]).stdout || "").trim();
       branchName = branchNameCandidate;
-      const pushed = git(
-        worktreeRoot,
-        ["push", "origin", `HEAD:refs/heads/${branchName}`],
-        120000
-      );
+      const pushed = pushResultBranch(worktreeRoot, branchName, process.env);
       publishOk = pushed.status === 0;
       publishError = publishOk
         ? ""
