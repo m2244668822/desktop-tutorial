@@ -322,11 +322,6 @@ const legacyRtsProbe = process.env.RTS01_MCP_PROBE_BASELINE === "1" && /^rts01-m
 const strictAuth = contractField(initial.text, "auth_mode")?.trim().toLowerCase() === "chatgpt";
 const runId = process.env.GITHUB_RUN_ID || "";
 const runAttempt = process.env.GITHUB_RUN_ATTEMPT || "";
-const operationId = resolveOperationId({
-  taskId, runId, attempt: runAttempt, operationId: process.env.INBOX_OPERATION_ID || "",
-});
-const traceId = crypto.randomUUID();
-const leaseId = strictAuth ? crypto.randomUUID() : "";
 const outputKind = String(contractField(initial.text, "Output") || "").trim().toLowerCase();
 const analysisOnly = new Set(["analysis", "summary", "checklist", "proposal", "reading-layer"]).has(outputKind);
 
@@ -342,6 +337,11 @@ if (decision.route !== "agentic") {
   process.stderr.write(`agentic-executor: route rejected ${JSON.stringify(decision)}\n`);
   process.exit(4);
 }
+const operationId = resolveOperationId({
+  taskId, runId, attempt: runAttempt, operationId: process.env.INBOX_OPERATION_ID || "",
+});
+const traceId = crypto.randomUUID();
+const leaseId = strictAuth ? crypto.randomUUID() : "";
 let strictFields = [
   `- run_id：\`${runId || "local"}\``,
   `- trace_id：\`${traceId}\``,
