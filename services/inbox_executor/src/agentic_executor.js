@@ -555,6 +555,11 @@ const prompt = [
   currentContract(initial.text),
 ].join("\n");
 
+const agentChildEnv = agentEnvironment({
+  ...process.env,
+  VAULT_WORKSPACE_ROOT: agentProjectRoot,
+  MCP_HOST_ID: "github-actions-agentic",
+});
 let agentRun;
 if (selected === "codex") {
   agentRun = runTool(
@@ -565,7 +570,7 @@ if (selected === "codex") {
       cwd: agentProjectRoot,
       input: prompt,
       timeout: maxAgentSeconds * 1000,
-      env: agentEnvironment(process.env)
+      env: agentChildEnv
     }
   );
 } else if (selected === "cursor") {
@@ -581,7 +586,7 @@ if (selected === "codex") {
       "enabled",
       prompt,
     ],
-    { cwd: agentProjectRoot, timeout: maxAgentSeconds * 1000, env: agentEnvironment(process.env) }
+    { cwd: agentProjectRoot, timeout: maxAgentSeconds * 1000, env: agentChildEnv }
   );
 } else {
   throw Object.assign(new Error("executor_not_supported"), { code: "executor_not_supported" });

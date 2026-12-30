@@ -9,6 +9,28 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const queueCli = path.join(__dirname, "queue_cli.js");
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "white-studio-queue-e2e-"));
 
+function removeTestRoot() {
+  try {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    return;
+  } catch (error) {
+    if (process.platform !== "win32" || error?.code !== "EPERM") throw error;
+  }
+
+  // Windows may retain a read-only attribute on a child file after a short
+  // lived child process exits. Clear attributes only inside this test-owned
+  // temporary directory, then retry the same bounded removal.
+  const clearReadOnly = (current) => {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const child = path.join(current, entry.name);
+      if (entry.isDirectory()) clearReadOnly(child);
+      else fs.chmodSync(child, 0o600);
+    }
+  };
+  clearReadOnly(root);
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
 function task(taskId, priority, sample) {
   return `---
 status: queued
@@ -35,7 +57,7 @@ Done          action succeeds
 `;
 }
 
-function runQueue() {
+function runQueue(inboxPath = "") {
   const out = path.join(root, "github-output.txt");
   fs.writeFileSync(out, "", "utf8");
   const run = spawnSync(process.execPath, [queueCli], {
@@ -45,6 +67,7 @@ function runQueue() {
       ...process.env,
       VAULT_WORKSPACE_ROOT: root,
       GITHUB_OUTPUT: out,
+      ...(inboxPath ? { INBOX_PATH: inboxPath } : {}),
     },
   });
   assert.equal(run.status, 0, run.stderr);
@@ -91,15 +114,10 @@ try {
   ].join("\n");
   fs.writeFileSync(path.join(root, "智能體", "chatgpt-inbox.md"), staleInbox, "utf8");
 
-  const first = runQueue();
-  assert.equal(first.outputs.ok, "true");
-  assert.equal(first.outputs.task_id, "queue-high");
-  assert.equal(first.outputs.source, "queue");
-  assert.equal(first.outputs.route, "mechanical");
-  assert.equal(
-    Buffer.from(first.outputs.task_path_b64, "base64").toString("utf8").replace(/\\/g, "/"),
-    "智能體/tasks/high.md"
-  );
+  const first = runQueue(path.join(root, "?\u7a7a\u8def\u5f91", "chatgpt-inbox.md"));
+  assert.equal(first.outputs.ok, "false");
+  assert.equal(first.outputs.code, "multiple_queued_tasks");
+  assert.equal(first.outputs.queued_count, "2");
 
   const highPath = path.join(tasks, "high.md");
   fs.writeFileSync(
@@ -109,6 +127,7 @@ try {
   );
 
   const second = runQueue();
+  assert.equal(second.outputs.ok, "true");
   assert.equal(second.outputs.task_id, "queue-low");
 
   const lowPath = path.join(tasks, "low.md");
@@ -128,6 +147,83 @@ try {
     { source: "legacy-inbox", code: "queued_without_active_contract" },
   ]);
   assert.equal(staleOnly.run.stdout.includes("stale-inbox-task"), false);
+
+  fs.writeFileSync(
+    path.join(tasks, "blocked.md"),
+    `---
+status: queued
+created: 2026-10-11T00:00:00+08:00
+---
+
+## 現在這一份契約
+
+\`\`\`text
+task_id       queue-blocked
+route         agentic
+executor      vscode
+priority      urgent
+project       disposable-demo
+Goal          inspect only
+Output        analysis
+Done          report evidence
+\`\`\`
+`,
+    "utf8"
+  );
+  const blocked = runQueue();
+  assert.equal(blocked.outputs.ok, "false");
+  assert.equal(blocked.outputs.code, "queued_tasks_not_routable");
+  assert.equal(blocked.outputs.task_id, "queue-blocked");
+
+  const blockRun = spawnSync(process.execPath, [path.join(__dirname, "persist_queue_block.js")], {
+    cwd: root,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      INBOX_PATH: path.join(tasks, "blocked.md"),
+      BLOCKED_TASK_ID: "queue-blocked",
+      BLOCKED_CODE: blocked.outputs.blocked_code,
+      BLOCKED_REASON_B64: blocked.outputs.blocked_reason_b64,
+    },
+  });
+  assert.equal(blockRun.status, 0, blockRun.stderr);
+  const blockedText = fs.readFileSync(path.join(tasks, "blocked.md"), "utf8");
+  assert.match(blockedText, /^status: blocked$/m);
+  assert.match(blockedText, /## Result（router 回寫）/);
+
+  fs.writeFileSync(
+    path.join(tasks, "blocked.md"),
+    fs.readFileSync(path.join(tasks, "blocked.md"), "utf8").replace("status: queued", "status: blocked"),
+    "utf8"
+  );
+
+  const terminalPath = path.join(tasks, "terminal.md");
+  fs.writeFileSync(
+    terminalPath,
+    `${task("queue-terminal", "urgent", "high.md")}\n## Result（previous executor 回寫）\n\n- task_id：\`queue-terminal\`\n- 結果：blocked\n`,
+    "utf8"
+  );
+  const terminal = runQueue();
+  assert.equal(terminal.outputs.ok, "true");
+  assert.equal(terminal.outputs.route, "terminal");
+  assert.equal(terminal.outputs.task_id, "queue-terminal");
+  assert.equal(terminal.outputs.terminal_status, "blocked");
+
+  const terminalRun = spawnSync(process.execPath, [path.join(__dirname, "persist_queue_block.js")], {
+    cwd: root,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      INBOX_PATH: terminalPath,
+      BLOCKED_TASK_ID: "queue-terminal",
+      BLOCKED_CODE: "terminal_result_present",
+      BLOCKED_REASON_B64: Buffer.from("terminal Result already exists", "utf8").toString("base64"),
+    },
+  });
+  assert.equal(terminalRun.status, 0, terminalRun.stderr);
+  const terminalText = fs.readFileSync(terminalPath, "utf8");
+  assert.match(terminalText, /^status: blocked$/m);
+  assert.match(terminalText, /terminal_result_present/);
   console.log("QUEUE_E2E_PASS");
 } finally {
   try {

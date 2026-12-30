@@ -3,7 +3,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { VaultWorkspace } from "../../vault_workspace_mcp/src/workspace.js";
-import { currentTaskId, hasCurrentTaskContract, readInbox, resolveInboxPath } from "./inbox.js";
+import {
+  currentTaskId,
+  hasCurrentTaskContract,
+  readInbox,
+  resolveInboxPath,
+  terminalResultForTask,
+} from "./inbox.js";
 import { contractField, routeInboxTask } from "./executor_router.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -14,8 +20,14 @@ const queueDir = path.resolve(
   vaultRoot,
   process.env.WHITE_STUDIO_TASK_QUEUE_DIR || path.join("智能體", "tasks")
 );
-const legacyInbox = process.env.INBOX_PATH
+// Windows PowerShell 5.1 can corrupt non-ASCII environment values before
+// Node receives them. Prefer the configured path only when it exists; otherwise
+// resolve the canonical Inbox path from the validated Vault root.
+const configuredInbox = process.env.INBOX_PATH
   ? path.resolve(process.env.INBOX_PATH)
+  : "";
+const legacyInbox = configuredInbox && fs.existsSync(configuredInbox)
+  ? configuredInbox
   : resolveInboxPath(vaultRoot);
 
 const PRIORITY = new Map([
@@ -89,6 +101,24 @@ for (const entry of queuedFiles()) {
     rejected.push({ source: entry.source, code: "queued_contract_missing_task_id" });
     continue;
   }
+  const terminal = terminalResultForTask(current.text, taskId);
+  if (terminal) {
+    candidates.push({
+      ...entry,
+      taskId,
+      text: current.text,
+      decision: {
+        ok: true,
+        route: "terminal",
+        reason: "terminal_result_present",
+        terminal_status: terminal.status,
+        terminal_heading: terminal.heading,
+      },
+      priority: priorityOf(current.text),
+      created: createdOf(current.text, entry.abs),
+    });
+    continue;
+  }
   const decision = routeInboxTask(current.text, capabilities, process.env);
   candidates.push({
     ...entry,
@@ -108,7 +138,37 @@ const runnable = candidates
     a.taskId.localeCompare(b.taskId)
   );
 
+// One Runner invocation must have one unambiguous owner. Do not execute one
+// task from a mixed legacy/queue set: that can claim the wrong contract and
+// make later CAS publication look like a Result failure.
+if (runnable.length > 1) {
+  const summary = {
+    ok: false,
+    code: "multiple_queued_tasks",
+    queued_count: candidates.length,
+    runnable_count: runnable.length,
+    candidates: runnable.map((item) => ({
+      task_id: item.taskId,
+      task_path: path.relative(vaultRoot, item.abs).replace(/\\/g, "/"),
+      source: item.source,
+      priority: item.priority,
+    })),
+  };
+  writeOutput("ok", "false");
+  writeOutput("code", summary.code);
+  writeOutput("queued_count", candidates.length);
+  writeOutput("runnable_count", runnable.length);
+  process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
+  process.exit(0);
+}
+
 if (runnable.length === 0) {
+  const blocked = [...candidates].sort((a, b) =>
+    (b.priority - a.priority) ||
+    (a.created - b.created) ||
+    a.taskId.localeCompare(b.taskId)
+  );
+  const selectedBlocked = blocked[0];
   const summary = {
     ok: false,
     code: candidates.length > 0
@@ -127,6 +187,22 @@ if (runnable.length === 0) {
   writeOutput("code", summary.code);
   writeOutput("queued_count", candidates.length);
   writeOutput("rejected_count", rejected.length);
+  if (selectedBlocked) {
+    writeOutput("task_id", selectedBlocked.taskId);
+    writeOutput(
+      "task_path_b64",
+      Buffer.from(
+        path.relative(vaultRoot, selectedBlocked.abs).replace(/\\/g, "/"),
+        "utf8"
+      ).toString("base64")
+    );
+    writeOutput("route", "blocked");
+    writeOutput("blocked_code", selectedBlocked.decision.code || "route_blocked");
+    writeOutput(
+      "blocked_reason_b64",
+      Buffer.from(String(selectedBlocked.decision.reason || "not_routable"), "utf8").toString("base64")
+    );
+  }
   process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
   process.exit(0);
 }
@@ -144,6 +220,8 @@ writeOutput("selected_executor", selected.decision.selected_executor || "");
 writeOutput("source", selected.source);
 writeOutput("queued_count", candidates.length);
 writeOutput("rejected_count", rejected.length);
+writeOutput("terminal_status", selected.decision.terminal_status || "");
+writeOutput("terminal_heading", selected.decision.terminal_heading || "");
 
 process.stdout.write(JSON.stringify({
   ok: true,
@@ -155,6 +233,8 @@ process.stdout.write(JSON.stringify({
   requested_executor: selected.decision.requested_executor,
   selected_executor: selected.decision.selected_executor,
   reason: selected.decision.reason,
+  terminal_status: selected.decision.terminal_status,
+  terminal_heading: selected.decision.terminal_heading,
   scheduler: selected.decision.scheduler || { policy: "readiness-order-v1" },
   queued_count: candidates.length,
   rejected_count: rejected.length,

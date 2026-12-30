@@ -14,7 +14,8 @@
     "queue": "node ./src/queue_cli.js",
     "queue-e2e": "node ./src/queue_e2e.js",
     "conversation-event": "node ./src/conversation_event_cli.js",
-    "conversation-e2e": "node ./src/conversation_event_e2e.js"
+    "conversation-e2e": "node ./src/conversation_event_e2e.js",
+    "lease-e2e": "node ./src/autonomy_lease_e2e.js"
   },
   "engines": {
     "node": ">=18"
