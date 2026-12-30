@@ -19,7 +19,7 @@ test("strict acceptance blocks an unverifiable run before writing a Claim", () =
     ].join("\n"));
     const executor = fileURLToPath(new URL("./agentic_executor.js", import.meta.url));
     const result = spawnSync(process.execPath, [executor], {
-      env: { ...process.env, VAULT_WORKSPACE_ROOT: fixture, INBOX_PATH: task, GITHUB_RUN_ID: "" },
+      env: { ...process.env, VAULT_WORKSPACE_ROOT: fixture, INBOX_PATH: task, GITHUB_RUN_ID: "", GITHUB_RUN_ATTEMPT: "", INBOX_OPERATION_ID: "" },
       encoding: "utf8",
       timeout: 45000,
     });

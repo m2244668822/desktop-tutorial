@@ -222,6 +222,7 @@ try {
         ...process.env,
         VAULT_WORKSPACE_ROOT: genericTrainingRoot,
         INBOX_PATH: genericTrainingInboxPath,
+        GITHUB_RUN_ID: "", GITHUB_RUN_ATTEMPT: "", INBOX_OPERATION_ID: "",
       },
     }
   );
