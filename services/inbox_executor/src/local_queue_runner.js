@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { readInbox, taskIdFromText } from "./inbox.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const vaultRoot = path.resolve(
@@ -70,8 +71,16 @@ function executeOne(selection) {
     INBOX_PATH: taskPath,
   };
   const run = runNode(script, selection.route === "mechanical" ? ["--once"] : [], env);
+  let taskStatus = "unknown";
+  try {
+    const result = readInbox(taskPath);
+    if (taskIdFromText(result.text) === selection.task_id) taskStatus = result.status;
+  } catch {
+    // Missing or unreadable results cannot establish task success.
+  }
   return {
-    ok: run.status === 0,
+    ok: run.status === 0 && taskStatus === "done",
+    task_status: taskStatus,
     task_id: selection.task_id,
     route: selection.route,
     exit_code: run.status,
@@ -86,18 +95,19 @@ function tick() {
     if (selected.code !== "queue_empty") {
       process.stderr.write(`[local-queue] ${new Date().toISOString()} ${selected.code}\n`);
     }
-    return false;
+    return selected.code === "queue_empty" ? null : false;
   }
   process.stderr.write(
     `[local-queue] ${new Date().toISOString()} selected task_id=${selected.task_id} route=${selected.route}\n`
   );
   const result = executeOne(selected);
   process.stdout.write(JSON.stringify(result, null, 2) + "\n");
-  return true;
+  return result.ok;
 }
 
 process.stderr.write(
   `[local-queue] vault=${vaultRoot} poll_ms=${pollMs} once=${once}\n`
 );
-tick();
+const outcome = tick();
+if (once && outcome === false) process.exitCode = 1;
 if (!once) setInterval(tick, pollMs);

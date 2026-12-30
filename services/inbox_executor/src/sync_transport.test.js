@@ -148,3 +148,17 @@ test("remote pending writeback never starts another execution or pushes unverifi
   assert.equal(git(f.bare, "rev-parse", "refs/heads/fixture"), f.base);
   assert.match(fs.readFileSync(f.inbox, "utf8"), /different-task/);
 });
+
+test("local runner distinguishes task completion from daemon exit zero", t => {
+  for (const denied of [false, true]) {
+    const f = fixture(t, true, denied);
+    const runner = fileURLToPath(new URL("./local_queue_runner.js", import.meta.url));
+    const r = run(process.execPath, [runner, "--once"], f.work, f.env);
+    assert.equal(r.status, denied ? 1 : 0, r.stderr);
+    const result = JSON.parse(r.stdout);
+    assert.equal(result.exit_code, 0);
+    assert.equal(result.task_status, denied ? "blocked" : "done");
+    assert.equal(result.ok, !denied);
+    assert.equal(fs.existsSync(path.join(f.work, "new.md")), false);
+  }
+});
