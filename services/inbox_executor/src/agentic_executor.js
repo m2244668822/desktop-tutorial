@@ -30,9 +30,14 @@ const vaultRoot = path.resolve(
   process.env.VAULT_WORKSPACE_ROOT || path.join(__dirname, "..", "..", "..", "..")
 );
 const inboxPath = process.env.INBOX_PATH || resolveInboxPath(vaultRoot);
+// The agent is killed when this elapses. --output-format stream-json (below)
+// streams per-message JSON, so partial output survives a kill instead of being
+// lost. The ceiling is raised to 3600s; the workflow job timeout-minutes remains
+// the outer gate. Deeper multi-step agentic reviews previously died empty at the
+// old 1800s cap with the all-or-nothing json format.
 const maxAgentSeconds = Math.max(
   60,
-  Math.min(Number(process.env.WHITE_STUDIO_AGENT_TIMEOUT_SEC || 1200), 1800)
+  Math.min(Number(process.env.WHITE_STUDIO_AGENT_TIMEOUT_SEC || 1200), 3600)
 );
 
 function run(command, args, options = {}) {
@@ -575,7 +580,7 @@ if (selected === "codex") {
       "--workspace",
       agentProjectRoot,
       "--output-format",
-      "json",
+      "stream-json",
       "--sandbox",
       "enabled",
       prompt,
