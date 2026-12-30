@@ -771,6 +771,9 @@ Done          return evidence
     encoding: "utf8",
     env: {
       ...process.env,
+      GITHUB_RUN_ID: "",
+      GITHUB_RUN_ATTEMPT: "",
+      INBOX_OPERATION_ID: "",
       VAULT_WORKSPACE_ROOT: routeBlockedRoot,
       INBOX_PATH: routeBlockedPath,
     },
