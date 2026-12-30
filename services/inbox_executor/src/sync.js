@@ -19,7 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readInbox, resolveInboxPath, contractHash, taskIdFromText } from "./inbox.js";
-import { lookupAttempt, patchAttempt } from "./attempts.js";
+import { lookupAttempt, patchAttempt, recordAttempt } from "./attempts.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const vaultRoot = path.resolve(
@@ -64,6 +64,26 @@ function preflightProblem() {
   return null;
 }
 
+function recordTransportFailure(stage, result) {
+  const { text } = readInbox(inboxPath);
+  const taskId = taskIdFromText(text);
+  if (!taskId || taskId === "unknown") return;
+  const previous = lookupAttempt(vaultRoot, taskId);
+  const detail = String(result.stderr || result.stdout || "");
+  const category = /conflict|could not apply|unmerged/i.test(detail) ? "conflict"
+    : /permission denied|authentication|access denied|403/i.test(detail) ? "permission"
+    : /could not resolve|unable to access|could not read from remote|not appear to be a git repository/i.test(detail)
+      ? "remote_unavailable" : "git_failed";
+  const errors = [...(previous?.transport_errors || []), {
+    stage, category, exit_code: result.status, at: new Date().toISOString(),
+  }].slice(-10);
+  const patch = { writeback_pending: true, pushed: false, transport_errors: errors };
+  if (previous) patchAttempt(vaultRoot, taskId, patch);
+  else recordAttempt(vaultRoot, taskId, {
+    hash: contractHash(text), code: "transport_pending", auto_retry: false, ...patch,
+  });
+}
+
 function remoteInboxText() {
   const spec = `${remote}/${branch}:${inboxRel.replace(/\\/g, "/")}`;
   const r = git(["show", spec]);
@@ -77,7 +97,7 @@ log(`pull=${doPull} push=${doPush} remote=${remote} branch=${branch}`);
   const problem = preflightProblem();
   if (problem) {
     log(`preflight_blocked reason=${problem}; no claim; remote_state_unchanged`);
-    process.exit(0);
+    process.exit(7);
   }
 }
 
@@ -95,7 +115,17 @@ log(`pull=${doPull} push=${doPush} remote=${remote} branch=${branch}`);
   const problem = preflightProblem();
   if (problem) {
     log(`preflight_blocked reason=${problem}; no claim; remote_state_unchanged`);
-    process.exit(0);
+    process.exit(7);
+  }
+}
+
+// A failed transport must never be followed by checkout or another execution.
+if (fs.existsSync(inboxPath)) {
+  const localTask = taskIdFromText(readInbox(inboxPath).text);
+  const pending = lookupAttempt(vaultRoot, localTask);
+  if (pending?.writeback_pending) {
+    log(`writeback_pending task_id=${localTask}; recovery required; no new execution`);
+    process.exit(7);
   }
 }
 
@@ -105,46 +135,8 @@ if (remoteText) {
   const remoteHash = contractHash(remoteText);
   const prev = lookupAttempt(vaultRoot, remoteTask);
   if (prev && prev.hash === remoteHash && prev.auto_retry === false && prev.writeback_pending) {
-    log(
-      `retry_suppressed task_id=${remoteTask} trace_id=${prev.trace_id} code=${prev.code}; no new execution`
-    );
-    if (!doPush) {
-      log("push_skipped writeback_pending; remote_state_unchanged");
-      process.exit(0);
-    }
-    const authorName = process.env.GIT_AUTHOR_NAME || "inbox-sync";
-    const authorEmail =
-      process.env.GIT_AUTHOR_EMAIL || "inbox-sync@users.noreply.github.com";
-    const pushEnv = {
-      ...process.env,
-      GIT_AUTHOR_NAME: authorName,
-      GIT_AUTHOR_EMAIL: authorEmail,
-      GIT_COMMITTER_NAME: authorName,
-      GIT_COMMITTER_EMAIL: authorEmail,
-    };
-    const pull = spawnSync(
-      "git",
-      ["pull", "--rebase", "--autostash", remote, branch],
-      { cwd: vaultRoot, encoding: "utf8", env: pushEnv }
-    );
-    if (pull.status !== 0) {
-      log(`rebase_failed: ${(pull.stderr || pull.stdout || "").slice(0, 500)}`);
-      log("remote_state_unchanged");
-      process.exit(0);
-    }
-    const push = spawnSync("git", ["push", remote, `HEAD:${branch}`], {
-      cwd: vaultRoot,
-      encoding: "utf8",
-      env: pushEnv,
-    });
-    if (push.status !== 0) {
-      log(`push_failed: ${(push.stderr || push.stdout || "").slice(0, 500)}`);
-      log("remote_state_unchanged");
-      process.exit(0);
-    }
-    patchAttempt(vaultRoot, remoteTask, { pushed: true, writeback_pending: false });
-    log("push_ok");
-    process.exit(0);
+    log(`retry_suppressed task_id=${remoteTask} trace_id=${prev.trace_id} code=${prev.code}; recovery required`);
+    process.exit(7);
   }
 }
 
@@ -233,12 +225,8 @@ log("commit_ok");
   if (pull.status !== 0) {
     log(`rebase_failed: ${(pull.stderr || pull.stdout || "").slice(0, 500)}`);
     log("remote_state_unchanged");
-    const failed = readInbox(inboxPath);
-    patchAttempt(vaultRoot, taskIdFromText(failed.text), {
-      writeback_pending: true,
-      pushed: false,
-    });
-    process.exit(0);
+    recordTransportFailure("rebase", pull);
+    process.exit(7);
   }
   log("rebase_ok");
 }
@@ -252,12 +240,8 @@ log("commit_ok");
   if (push.status !== 0) {
     log(`push_failed: ${(push.stderr || push.stdout || "").slice(0, 500)}`);
     log("remote_state_unchanged");
-    const failed = readInbox(inboxPath);
-    patchAttempt(vaultRoot, taskIdFromText(failed.text), {
-      writeback_pending: true,
-      pushed: false,
-    });
-    process.exit(0);
+    recordTransportFailure("push", push);
+    process.exit(7);
   }
   log("push_ok");
   const pushed = readInbox(inboxPath);
