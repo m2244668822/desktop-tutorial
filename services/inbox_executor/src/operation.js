@@ -25,3 +25,18 @@ export function buildTerminalResult({ operationId, taskId, status, identityMarkd
     ...details,
   ].join("\n");
 }
+
+// A workflow Result must carry the same operation identity selected by its job.
+export function resolveOperationId({ taskId, runId = "", attempt = "", operationId = "" }) {
+  if (!String(taskId || "").trim()) throw new TypeError("task_id_required");
+  if (runId || attempt) {
+    const expected = "gha-" + runId + "-" + attempt + "-" + taskId;
+    if (!/^\d+$/.test(runId) || !/^\d+$/.test(attempt) || operationId !== expected) {
+      throw Object.assign(new Error("workflow_operation_identity_mismatch"), {
+        code: "workflow_operation_identity_mismatch",
+      });
+    }
+    return operationId;
+  }
+  return operationId || createOperationId();
+}
