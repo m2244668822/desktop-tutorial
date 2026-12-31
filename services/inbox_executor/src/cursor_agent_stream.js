@@ -181,7 +181,10 @@ export function superviseCursorAgent({ command, args, cwd, prompt, timeoutMs, en
     child.stdin.end(prompt);
     child.on("error", err => { error = err.code || "spawn_failed"; finish(null); });
     // A leftover grandchild can hold the pipes open after the agent exits.
+    // The run itself has already ended, so the execution deadline must not
+    // rewrite that observed exit status. Pipe draining stays on the grace timer.
     child.on("exit", code => {
+      clearTimeout(timer);
       clearTimeout(graceTimer);
       graceTimer = setTimeout(() => finish(code), 2000);
     });
