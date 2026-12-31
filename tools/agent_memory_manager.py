@@ -26,7 +26,6 @@ import copy
 import json
 import os
 import sys
-import time as time_module
 from pathlib import Path
 from typing import Dict, List, Optional, Any
 from datetime import datetime, timedelta
@@ -76,6 +75,7 @@ class AgentMemoryManager:
         """
         self.base_dir = Path(base_dir) if base_dir else Path(__file__).resolve().parents[1]
         self.auto_save = auto_save
+        self._save_stop = threading.Event()
         self._lock = threading.Lock()
         self._conflict_resolver = MemoryConflictResolver()
         self._json_store = json_store
@@ -423,8 +423,9 @@ class AgentMemoryManager:
         def auto_save_loop():
             while self.auto_save:
                 try:
-                    time_module.sleep(self._save_interval.total_seconds())
-                    if self._should_save():
+                    if self._save_stop.wait(self._save_interval.total_seconds()):
+                        return
+                    if self.auto_save and self._should_save():
                         self._save_all(reason="auto")
                 except Exception as e:
                     print(f"   ⚠️ 自動保存失敗: {e}")
@@ -433,6 +434,19 @@ class AgentMemoryManager:
 
         self._save_thread = threading.Thread(target=auto_save_loop, daemon=True)
         self._save_thread.start()
+
+    def stop_auto_save(self):
+        """Stop the background writer without changing stored data."""
+        self.auto_save = False
+        self._save_stop.set()
+        thread = getattr(self, "_save_thread", None)
+        if thread and thread is not threading.current_thread() and thread.is_alive():
+            thread.join(timeout=1)
+
+    def close(self):
+        """Stop the writer and flush pending in-memory changes on orderly exit."""
+        self.stop_auto_save()
+        self._save_all(reason="shutdown")
 
     def _should_save(self) -> bool:
         """檢查是否應該保存"""

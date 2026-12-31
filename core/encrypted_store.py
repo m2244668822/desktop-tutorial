@@ -70,6 +70,8 @@ class DeviceEncryptionKey:
             raise EncryptedStoreError("invalid_device_encryption_key") from exc
         if len(key) != 32:
             raise EncryptedStoreError("invalid_device_encryption_key")
+        if key == bytes(32):
+            raise EncryptedStoreError("synthetic_test_key_not_allowed")
         return key
 
 

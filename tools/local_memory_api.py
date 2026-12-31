@@ -204,7 +204,7 @@ class LocalMemoryAPI:
             所有對話記錄列表
         """
         # 檢查緩存
-        if not refresh and self._memory_cache and self._last_refresh:
+        if not refresh and self._memory_cache is not None and self._last_refresh:
             if datetime.now() - self._last_refresh < self.cache_duration:
                 return self._memory_cache
 
@@ -457,7 +457,7 @@ class LocalMemoryAPI:
             符合條件的對話列表
         """
         # 檢查搜索緩存
-        cache_key = f"{query}_{start_date}_{end_date}_{source}_{limit}"
+        cache_key = f"{query}_{start_date}_{end_date}_{source}_{limit}_{auto_expand}"
         if cache_key in self._cache_layers["search"]:
             cached_data, cached_time = self._cache_layers["search"][cache_key]
             if datetime.now() - cached_time < self.cache_durations["search"]:
@@ -504,15 +504,20 @@ class LocalMemoryAPI:
             print(f"  🔍 搜索結果僅 {len(results)} 條，自動擴展到完整數據庫...")
             # 重新加載完整數據
             original_limit = self.chatgpt_limit
-            self.chatgpt_limit = None  # 臨時設置為無限制
-            all_conversations = self.get_all_conversations(refresh=True)
-            self.chatgpt_limit = original_limit  # 恢復原設置
+            original_cache, original_refresh = self._memory_cache, self._last_refresh
+            try:
+                self.chatgpt_limit = None
+                all_conversations = self.get_all_conversations(refresh=True)
+            finally:
+                self.chatgpt_limit = original_limit
+                self._memory_cache, self._last_refresh = original_cache, original_refresh
 
             # 重新搜索
             results = []
             for conv in all_conversations:
                 if source and conv.get("source") != source:
                     continue
+                timestamp = conv.get("timestamp", "")
                 if start_date and timestamp < start_date:
                     continue
                 if end_date and timestamp > end_date:

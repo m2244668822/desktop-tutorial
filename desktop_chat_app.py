@@ -419,6 +419,7 @@ class DesktopBridge:
 
         # 背景監控
         self.monitor_thread = None
+        self._monitor_stop = threading.Event()
         self.background_interval = 35 if self.energy_lite else 20
         self.monitor_active = True
         self.aeg_report_interval = 300 if self.energy_lite else 180
@@ -498,6 +499,8 @@ class DesktopBridge:
     def start_background_monitor(self):
         if self.monitor_thread and self.monitor_thread.is_alive():
             return
+        self.monitor_active = True
+        self._monitor_stop.clear()
         self.monitor_thread = threading.Thread(
             target=self._background_monitor_loop,
             daemon=True,
@@ -509,12 +512,10 @@ class DesktopBridge:
         )
 
     def _background_monitor_loop(self):
-        while True:
+        while not self._monitor_stop.wait(self.background_interval):
             if not self.monitor_active:
-                time.sleep(10)
-                continue
+                return
             try:
-                time.sleep(self.background_interval)
                 self._refresh_local_llm_health(force=False)
                 reminder = self._check_and_send_reminder(time.time())
                 if reminder:
@@ -523,7 +524,8 @@ class DesktopBridge:
                 self._periodic_remote_fetch()
             except Exception as e:
                 print(f"⚠️ 背景監控異常: {e}")
-                time.sleep(5)
+                if self._monitor_stop.wait(5):
+                    return
 
     def _refresh_aeg_shared_layers(self):
         now_ts = time.time()
@@ -579,8 +581,20 @@ class DesktopBridge:
 
     def stop_background_monitor(self):
         self.monitor_active = False
-        if self.monitor_thread and self.monitor_thread.is_alive():
+        self._monitor_stop.set()
+        thread = self.monitor_thread
+        if thread and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=1)
+        if thread and thread.is_alive():
+            print(f"⏳ 空間 [{self.workspace.name}] 背景監控正在停止")
+        else:
             print(f"⏹️ 空間 [{self.workspace.name}] 背景監控已停止")
+
+    def close(self):
+        """Stop background workers owned by this bridge."""
+        self.stop_background_monitor()
+        if self.memory_manager is not None:
+            self.memory_manager.close()
 
     def _init_memory_manager(self):
         """初始化智能體記憶管理系統"""
@@ -3430,24 +3444,27 @@ def main():
 
     bridge = DesktopBridge(energy_lite=args.energy_lite)
 
-    if args.mode == "web":
-        return run_web_server_mode(bridge, bridge.workspace, args.host, args.port, args.open_browser)
-
-    # 桌面模式
     try:
-        import webview
-    except ImportError:
-        print("❌ 找不到 pywebview，請執行 pip install pywebview")
-        return 1
+        if args.mode == "web":
+            return run_web_server_mode(bridge, bridge.workspace, args.host, args.port, args.open_browser)
 
-    bridge.window = webview.create_window(
-        "AI 智能體中心",
-        url=str(CHAT_SHELL_HTML),
-        js_api=bridge,
-        width=1200, height=800
-    )
-    webview.start(debug=False)
-    return 0
+        # 桌面模式
+        try:
+            import webview
+        except ImportError:
+            print("❌ 找不到 pywebview，請執行 pip install pywebview")
+            return 1
+
+        bridge.window = webview.create_window(
+            "AI 智能體中心",
+            url=str(CHAT_SHELL_HTML),
+            js_api=bridge,
+            width=1200, height=800
+        )
+        webview.start(debug=False)
+        return 0
+    finally:
+        bridge.close()
 
 
 if __name__ == "__main__":
