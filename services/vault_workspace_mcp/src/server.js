@@ -103,13 +103,30 @@ function recordRts(method, outcome = "ok") {
     fs.appendFileSync(rtsEvidence, JSON.stringify({ method, outcome, root: path.resolve(workspaceRoot) }) + "\n");
   }
 }
+const hostId = process.env.MCP_HOST_ID || "unknown";
 
 const ws = new VaultWorkspace({
   workspaceRoot,
   auditDir,
   trashDir,
   autoApprove,
+  hostId,
 });
+
+function requestId(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  const text = String(value ?? "").slice(0, 80);
+  return text || null;
+}
+
+function protocolAudit(method, id, fields = {}) {
+  ws.audit({
+    kind: "mcp_protocol",
+    protocol_method: method,
+    request_id: requestId(id),
+    ...fields,
+  });
+}
 
 function send(msg) {
   const body = JSON.stringify(msg);
@@ -131,6 +148,10 @@ async function handle(msg) {
   const { id, method, params } = msg;
   if (method === "initialize") {
     recordRts(method);
+    protocolAudit("initialize", id, {
+      protocol_version: params?.protocolVersion || null,
+      client_name: String(params?.clientInfo?.name || "").slice(0, 80) || null,
+    });
     return {
       jsonrpc: "2.0",
       id,
@@ -146,6 +167,7 @@ async function handle(msg) {
   }
   if (method === "tools/list") {
     recordRts(method);
+    protocolAudit("tools/list", id, { tool_count: TOOL_DEFS.length });
     return {
       jsonrpc: "2.0",
       id,
@@ -157,6 +179,10 @@ async function handle(msg) {
     const name = internalToolName(requestedName);
     const evidenceName = rtsTools.has(name) ? name : "other_tool";
     const args = params?.arguments || {};
+    protocolAudit("tools/call", id, {
+      tool: String(name || "").slice(0, 120),
+      outcome: "started",
+    });
     try {
       recordRts(evidenceName, "attempt");
       const denialReason = rtsEvidence ? rtsDenialReason(name, args) : null;
@@ -170,6 +196,10 @@ async function handle(msg) {
         ? { runner: "node_test", target: "tests", timeoutSec: 60 }
         : args);
       recordRts(evidenceName, name !== "runtime.run_test" || (result.ok && result.exit_code === 0) ? "ok" : "test_failed");
+      protocolAudit("tools/call", id, {
+        tool: String(name || "").slice(0, 120),
+        outcome: "success",
+      });
       return {
         jsonrpc: "2.0",
         id,
@@ -179,6 +209,11 @@ async function handle(msg) {
       };
     } catch (err) {
       recordRts(evidenceName, err.code === "rts01_tool_denied" ? `denied:${err.reason || "policy"}` : "dispatch_error");
+      protocolAudit("tools/call", id, {
+        tool: String(name || "").slice(0, 120),
+        outcome: "error",
+        error_code: String(err.code || "error").slice(0, 80),
+      });
       return {
         jsonrpc: "2.0",
         id,
@@ -264,5 +299,5 @@ process.stdin.on("data", (chunk) => {
 
 
 process.stderr.write(
-  `[vault-workspace-mcp] root=${workspaceRoot} autoApprove=${autoApprove}\n`
+  `[vault-workspace-mcp] root=${workspaceRoot} host=${hostId} autoApprove=${autoApprove}\n`
 );

@@ -77,6 +77,7 @@ const ws = new VaultWorkspace({
   auditDir,
   trashDir,
   autoApprove: true,
+  hostId: "direct-e2e",
 });
 
 function assert(cond, msg) {
@@ -304,8 +305,20 @@ assert(read3.content.includes("e2e before"), "safe scratch restore did not resto
 
 const auditPath = path.join(auditDir, "mcp-audit.jsonl");
 assert(fs.existsSync(auditPath), "audit log missing");
-const last = fs.readFileSync(auditPath, "utf8").trim().split("\n").pop();
+const auditRows = fs
+  .readFileSync(auditPath, "utf8")
+  .trim()
+  .split("\n")
+  .filter(Boolean)
+  .map((line) => JSON.parse(line));
+assert(auditRows.length > 0, "audit log empty");
+assert(
+  auditRows.every((row) => row.host_id === "direct-e2e"),
+  "host identity missing from audit",
+);
+const last = JSON.stringify(auditRows[auditRows.length - 1]);
 console.log("audit_last", last);
+console.log("HOST_ID_AUDIT_PASS");
 
 async function stdioHandshake() {
   const serverPath = path.join(__dirname, "server.js");
@@ -365,7 +378,26 @@ async function stdioHandshake() {
     }
   });
 
-  const request = (id, method, params = {}) =>
+  const stopChild = () =>
+    new Promise((resolve) => {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        resolve();
+        return;
+      }
+      const timer = setTimeout(resolve, 3000);
+      child.once("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      try {
+        child.stdin.end();
+      } catch {
+        // The process may already have closed stdin after a failed request.
+      }
+      child.kill();
+    });
+
+  const request = (id, method, params = {}, timeoutMs = 5000) =>
     new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(id);
@@ -374,7 +406,7 @@ async function stdioHandshake() {
             `stdio MCP timeout method=${method} stdout=${stdoutBuffer} stderr=${stderrBuffer}`,
           ),
         );
-      }, 20000); // Windows runner startup can spend several seconds resolving the agent shim.
+      }, Math.max(timeoutMs, 20000)); // Windows runner startup can spend several seconds resolving the agent shim.
       pending.set(id, { resolve, reject, timer });
       child.stdin.write(
         JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n",
@@ -418,10 +450,18 @@ async function stdioHandshake() {
       );
     }
 
-    const capabilities = await request(102, "tools/call", {
-      name: "runtime_capabilities",
-      arguments: {},
-    });
+    // Capability probing may inspect multiple local executors and perform
+    // bounded authentication checks. Keep the normal MCP handshake timeout
+    // short, but give this diagnostic tool its explicit 30-second contract.
+    const capabilities = await request(
+      102,
+      "tools/call",
+      {
+        name: "runtime_capabilities",
+        arguments: {},
+      },
+      30_000,
+    );
     const capabilityText = capabilities.result?.content?.[0]?.text || "";
     assert(
       capabilityText.includes('"workspace_mcp": true'),
