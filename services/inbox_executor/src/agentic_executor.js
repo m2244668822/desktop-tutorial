@@ -25,16 +25,20 @@ import { buildTerminalResult, operationResultFields, resolveOperationId } from "
 import { agentEnvironment, pushResultBranch } from "./git_publication.js";
 import { createRtsFixtureWorktree } from "./rts_fixture_worktree.js";
 import { classifyRtsReport, fixtureServer, fixtureTools, inspectRtsAgentEvents } from "./rts_agent_evidence.js";
+import {
+  agentTimeoutSeconds, cursorAgentArgs, cursorResultFields, runCursorAgent,
+} from "./cursor_agent_stream.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const vaultRoot = path.resolve(
   process.env.VAULT_WORKSPACE_ROOT || path.join(__dirname, "..", "..", "..", "..")
 );
 const inboxPath = process.env.INBOX_PATH || resolveInboxPath(vaultRoot);
-const maxAgentSeconds = Math.max(
-  60,
-  Math.min(Number(process.env.WHITE_STUDIO_AGENT_TIMEOUT_SEC || 1200), 1800)
-);
+// The agent is stopped when this elapses. Cursor runs under stream-json, so the
+// text produced before the deadline is still persisted. The ceiling is 3600s;
+// the workflow job timeout remains the outer gate and must leave room for
+// Result publication.
+const maxAgentSeconds = agentTimeoutSeconds(process.env.WHITE_STUDIO_AGENT_TIMEOUT_SEC);
 
 function run(command, args, options = {}) {
   return spawnSync(command, args, {
@@ -556,6 +560,7 @@ const prompt = [
 ].join("\n");
 
 let agentRun;
+let cursorRun = null;
 if (selected === "codex") {
   agentRun = runTool(
     "codex",
@@ -569,30 +574,35 @@ if (selected === "codex") {
     }
   );
 } else if (selected === "cursor") {
-  agentRun = runTool(
-    "agent",
-    [
-      "-p",
-      "--workspace",
-      agentProjectRoot,
-      "--output-format",
-      "json",
-      "--sandbox",
-      "enabled",
-      prompt,
-    ],
-    { cwd: agentProjectRoot, timeout: maxAgentSeconds * 1000, env: agentEnvironment(process.env) }
-  );
+  // The prompt goes over stdin. Passing it as an argument loses every line
+  // after the first when Windows resolves `agent` to a .cmd launcher.
+  const cursorEnv = agentEnvironment(process.env);
+  const located = process.platform === "win32"
+    ? String(run("where.exe", ["agent"], { cwd: agentProjectRoot, timeout: 2500 }).stdout || "")
+      .split(/\r?\n/).map(item => item.trim()).find(Boolean) || ""
+    : "";
+  cursorRun = runCursorAgent({
+    command: located || "agent",
+    args: cursorAgentArgs(agentProjectRoot),
+    cwd: agentProjectRoot,
+    prompt,
+    timeoutMs: maxAgentSeconds * 1000,
+    env: cursorEnv,
+  });
+  agentRun = { status: cursorRun.status, error: cursorRun.error || null, stdout: "", stderr: "" };
 } else {
   throw Object.assign(new Error("executor_not_supported"), { code: "executor_not_supported" });
 }
 
-const agentOk = !agentRun.error && agentRun.status === 0;
-const agentOutputHash = crypto
-  .createHash("sha256")
-  .update(String(agentRun.stdout || "") + "\n" + String(agentRun.stderr || ""))
-  .digest("hex");
-const agentOutput = extractAgentOutput(agentRun.stdout);
+const agentOk = !agentRun.error && agentRun.status === 0 &&
+  (!cursorRun || (cursorRun.complete && cursorRun.promptDelivery !== "mismatch"));
+const agentOutputHash = cursorRun
+  ? cursorRun.outputSha256
+  : crypto
+    .createHash("sha256")
+    .update(String(agentRun.stdout || "") + "\n" + String(agentRun.stderr || ""))
+    .digest("hex");
+const agentOutput = cursorRun ? cursorRun.output : extractAgentOutput(agentRun.stdout);
 
 const worktreeStateRoot = path.join(
   process.env.RUNNER_TEMP || os.tmpdir(),
@@ -827,8 +837,9 @@ writeTerminalResult({
     strictAuth
       ? `- agent_report_root_match：\`${reportOk}\``
       : agentOutput
-      ? `- agent_output：\n\n${agentOutput.split(/\\r?\\n/).map((line) => "    " + line).join("\\n")}`
+      ? `- agent_output：\n\n${agentOutput.split(/\r?\n/).map((line) => "    " + line).join("\n")}`
       : "- agent_output：(empty)",
+    ...(cursorRun ? cursorResultFields(cursorRun) : []),
     `- files_changed：\`${filesChanged.join(" | ") || "(none)"}\``,
     `- tests：\`${tests.map((item) => `${item.runner}:${item.ok ? "PASS" : "FAIL"}`).join(" | ") || "(not-run)"}\``,
     `- git_diff_check：\`${diffCheck.status === 0 ? "PASS" : "FAIL"}\``,
