@@ -131,6 +131,48 @@ test("a timed-out agent is stopped and its partial output survives", async () =>
   }
 });
 
+test("a successful exit near the deadline is not rewritten as a timeout", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ws-cursor-late-exit-"));
+  const pidFile = path.join(dir, "grandchild.pid");
+  try {
+    const agent = fakeAgent(dir, `
+      import { spawn } from "node:child_process";
+      import { writeFileSync } from "node:fs";
+      process.stdin.resume();
+      process.stdin.on("end", () => {
+        const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 8000)"], {
+          stdio: ["ignore", "inherit", "inherit"],
+          detached: true,
+          windowsHide: true,
+        });
+        holder.unref();
+        writeFileSync(${JSON.stringify(pidFile)}, String(holder.pid));
+        process.stdout.write(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: ${JSON.stringify(PROMPT)} }] } }) + "\\n");
+        process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "DONE_BEFORE_DEADLINE" }) + "\\n");
+        process.exit(0);
+      });
+    `);
+    const started = Date.now();
+    const run = await superviseCursorAgent({
+      command: process.execPath, args: [agent], cwd: dir, prompt: PROMPT, timeoutMs: 1200, env: process.env,
+    });
+    assert.equal(run.timedOut, false, JSON.stringify(run));
+    assert.equal(run.status, 0);
+    assert.equal(run.error, "");
+    assert.equal(run.complete, true);
+    assert.equal(run.output, "DONE_BEFORE_DEADLINE");
+    assert.ok(Date.now() - started < 5000);
+  } finally {
+    try {
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      if (pid > 0) spawnSync(process.platform === "win32" ? "taskkill.exe" : "kill",
+        process.platform === "win32" ? ["/PID", String(pid), "/T", "/F"] : ["-9", String(pid)],
+        { stdio: "ignore", windowsHide: true });
+    } catch { /* grandchild already gone */ }
+    rmSync(dir, { recursive: true, force: true, maxRetries: 12, retryDelay: 150 });
+  }
+});
+
 test("synchronous bridge returns the supervisor result", () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ws-cursor-bridge-"));
   try {
