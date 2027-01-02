@@ -581,6 +581,9 @@ export class VaultWorkspace {
       if (!command) {
         throw Object.assign(new Error("python_unavailable"), { code: "python_unavailable" });
       }
+      // Executing tests/foo.py directly puts tests/ on sys.path. Make the
+      // validated project root importable without inheriting a caller's path.
+      testEnv.PYTHONPATH = projectRoot;
       args = [targetInfo.rel];
       normalizedTarget = targetInfo.rel;
     } else if (safeRunner === "node_e2e") {
